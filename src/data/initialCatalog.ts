@@ -1,6 +1,6 @@
 import { DocumentRow, ImportedDocument } from '../types';
 
-export const CURRENT_DATABASE_VERSION = "2026.03_ALL_v461_PROGRAM_20261230_2049";
+export const CURRENT_DATABASE_VERSION = "2026.03_ALL_v461_SYNC_20261230_2105";
 
 export const INITIAL_461_CATALOG_ROWS: DocumentRow[] = [
   {
@@ -20527,7 +20527,7 @@ export const INITIAL_461_CATALOG_ROWS: DocumentRow[] = [
     "coding": "Nie",
     "lampCount": "1",
     "bumperRemovalRequired": false,
-    "fogLightBumperRemovalRequired": true,
+    "fogLightBumperRemovalRequired": false,
     "isManualPinned": true,
     "imageUrl": "/uploads/lampa_kia_stinger_463.webp"
   },
@@ -20563,7 +20563,7 @@ export const INITIAL_COMPREHENSIVE_CATALOG: ImportedDocument = {
   name: "sheet.html",
   fileType: "json",
   sizeFormatted: "320 KB",
-  importedAt: new Date("2026-12-30T19:49:49.536Z"),
+  importedAt: new Date("2026-12-30T20:05:09.537Z"),
   version: CURRENT_DATABASE_VERSION,
   totalRows: 464,
   brandsCount: 33,
