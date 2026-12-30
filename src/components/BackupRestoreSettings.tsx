@@ -36,6 +36,7 @@ import {
   Smartphone,
   Laptop,
   Network,
+  Trash2,
 } from 'lucide-react';
 import { ImportedDocument } from '../types';
 import { exportFullBackupJSON, importFullBackupJSON } from '../utils/storage';
@@ -48,6 +49,7 @@ import {
 import {
   getGitHubSyncConfig,
   saveGitHubSyncConfig,
+  clearSavedGitHubToken,
   checkGitHubReleaseUpdates,
   pullDatabaseFromGitHub,
   pushDatabaseToGitHub,
@@ -284,9 +286,6 @@ export const BackupRestoreSettings: React.FC<BackupRestoreSettingsProps> = ({
 
     try {
       setIsPushingGH(true);
-      try {
-        localStorage.setItem('carlamps_github_pat_persistent', tokenToUse);
-      } catch (_) {}
       const res = await pushDatabaseToGitHub(document, tokenToUse);
       if (res.success) {
         setGhConfig(getGitHubSyncConfig());
@@ -295,6 +294,13 @@ export const BackupRestoreSettings: React.FC<BackupRestoreSettingsProps> = ({
         );
         handleCheckGitHub(true);
       } else {
+        if (res.badCredentials || /bad credentials|wygasł|nieprawidłowy/i.test(res.error || '')) {
+          await clearSavedGitHubToken();
+          setEditGhToken('');
+          setGhConfig((prev) => ({ ...prev, githubToken: '' }));
+          setShowTokenField(true);
+          setIsEditingGhConfig(true);
+        }
         showError(res.error || 'Nie udało się wysłać bazy do GitHub.');
       }
     } catch (err: any) {
@@ -302,6 +308,13 @@ export const BackupRestoreSettings: React.FC<BackupRestoreSettingsProps> = ({
     } finally {
       setIsPushingGH(false);
     }
+  };
+
+  const handleClearGhToken = async () => {
+    await clearSavedGitHubToken();
+    setEditGhToken('');
+    setGhConfig((prev) => ({ ...prev, githubToken: '' }));
+    showSuccess('Wyczyszczono zapisany token GitHub. Wklej nowy token z uprawnieniem „repo”.');
   };
 
   const handleSyncToSourceCode = async () => {
@@ -1159,21 +1172,35 @@ export const BackupRestoreSettings: React.FC<BackupRestoreSettingsProps> = ({
               </p>
             </div>
 
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setIsEditingGhConfig(false)}
-                className="px-3 py-1 text-xs text-slate-400 hover:text-white cursor-pointer"
-              >
-                Anuluj
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveGhConfig}
-                className="px-4 py-1.5 bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
-              >
-                Zapisz Ustawienia & Token
-              </button>
+            <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
+              <div>
+                {(editGhToken.trim() || ghConfig.githubToken) && (
+                  <button
+                    type="button"
+                    onClick={handleClearGhToken}
+                    className="px-3 py-1 text-xs text-red-400 hover:text-red-300 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Wyczyść zapisany token</span>
+                  </button>
+                )}
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingGhConfig(false)}
+                  className="px-3 py-1 text-xs text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Anuluj
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveGhConfig}
+                  className="px-4 py-1.5 bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                >
+                  Zapisz Ustawienia & Token
+                </button>
+              </div>
             </div>
           </div>
         )}

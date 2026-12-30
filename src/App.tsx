@@ -259,6 +259,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    document.title = 'Cennik Konwersji';
     initCatalog(false);
 
     const handleOnline = () => {
@@ -527,18 +528,23 @@ export default function App() {
   /**
    * Bulk updates rows (e.g. after percentage price modification) and persists changes
    */
-  const handleUpdateRows = async (updatedRows: DocumentRow[]) => {
+  const handleUpdateRows = async (updatedRows: DocumentRow[], notificationMessage?: string) => {
     if (!currentDocument) return;
+
+    const now = new Date();
+    const timeSuffix = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}_${now.getSeconds()}`;
+    const newVersion = `2026.03_ALL_v461_SYNC_${timeSuffix}`;
 
     const newHtml = generateHtmlFromRows(currentDocument.name, updatedRows);
     const newDocState: ImportedDocument = {
       ...currentDocument,
+      version: newVersion,
       rows: updatedRows,
       rawHtml: newHtml,
     };
 
     await updateAndPersistDocument(newDocState);
-    showNotification('Ceny w cenniku zostały pomyślnie zaktualizowane.');
+    showNotification(notificationMessage || 'Ceny w cenniku zostały pomyślnie zaktualizowane.');
   };
 
   /**
@@ -615,6 +621,9 @@ export default function App() {
           res.message || 'Pomyślnie wysłano zaktualizowaną bazę ze zdjęciami do GitHub! Vercel już aktualizuje stronę.'
         );
       } else {
+        if (res.badCredentials) {
+          setMainTab('settings');
+        }
         showNotification(`Błąd wysyłania do GitHub: ${res.error}`);
       }
     } catch (err: any) {

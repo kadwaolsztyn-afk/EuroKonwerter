@@ -39,10 +39,14 @@ import {
   Lock,
   AlertCircle,
   CheckCircle,
+  Eye,
+  EyeOff,
+  Trash2,
 } from 'lucide-react';
 import {
   getGitHubSyncConfig,
   saveGitHubSyncConfig,
+  clearSavedGitHubToken,
   pullDatabaseFromGitHub,
   pushDatabaseToGitHub,
   pushFullCodeToGitHub,
@@ -71,7 +75,7 @@ interface SettingsViewProps {
   isPullingFromGitHub?: boolean;
   onOpenDesktopBuildInfo?: () => void;
   onUpdateRowImage: (rowId: number, imageUrl: string) => void;
-  onUpdateRows?: (updatedRows: DocumentRow[]) => void;
+  onUpdateRows?: (updatedRows: DocumentRow[], notificationMessage?: string) => void;
   onRestoreBackup?: (doc: ImportedDocument) => void;
   onNotification?: (msg: string) => void;
   onTestStartupLoader?: () => void;
@@ -200,6 +204,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isPushingDatabase, setIsPushingDatabase] = useState(false);
   const [showFullCodeModal, setShowFullCodeModal] = useState(false);
   const [patTokenInput, setPatTokenInput] = useState('');
+  const [showPatToken, setShowPatToken] = useState(false);
   const [pushResultMessage, setPushResultMessage] = useState<string | null>(null);
   const [pushResultError, setPushResultError] = useState<string | null>(null);
   const [pushCommitSha, setPushCommitSha] = useState<string | null>(null);
@@ -211,6 +216,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const savedToken = ghConfig.githubToken || localStorage.getItem('carlamps_github_pat_persistent') || '';
     setPatTokenInput(savedToken);
     setShowFullCodeModal(true);
+  };
+
+  const handleClearSavedToken = async () => {
+    await clearSavedGitHubToken();
+    setPatTokenInput('');
+    setGhConfig((prev) => ({ ...prev, githubToken: '' }));
+    setPushResultError(null);
+    setPushResultMessage(null);
   };
 
   const handleExecutePushDatabase = async () => {
@@ -225,11 +238,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setPushResultError(null);
       setPushResultMessage('Zapisywanie bazy, optymalizacja zdjęć i wysyłanie do GitHub (Auto-Deploy Vercel)...');
 
-      try {
-        localStorage.setItem('carlamps_github_pat_persistent', tokenToUse);
-        await saveGitHubSyncConfig({ githubToken: tokenToUse });
-      } catch (_) {}
-
       const res = await pushDatabaseToGitHub(document, tokenToUse);
       if (res.success) {
         setPushResultMessage(
@@ -243,9 +251,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onNotification('Pomyślnie wysłano zaktualizowaną bazę ze zdjęciami do GitHub! Vercel publikuje nową wersję.');
         }
       } else {
+        setPushResultMessage(null);
         setPushResultError(res.error || 'Wystąpił błąd podczas wysyłania bazy do GitHub.');
+        if (res.badCredentials || /bad credentials|wygasł|nieprawidłowy/i.test(res.error || '')) {
+          await clearSavedGitHubToken();
+          setPatTokenInput('');
+          setGhConfig((prev) => ({ ...prev, githubToken: '' }));
+        }
       }
     } catch (err: any) {
+      setPushResultMessage(null);
       setPushResultError(err?.message || 'Nieznany błąd podczas wysyłania bazy.');
     } finally {
       setIsPushingDatabase(false);
@@ -264,11 +279,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setPushResultError(null);
       setPushResultMessage('Przygotowywanie plików programu, tworzenie commita i wysyłanie do kadwaolsztyn-afk/EuroKonwerter...');
 
-      try {
-        localStorage.setItem('carlamps_github_pat_persistent', tokenToUse);
-        await saveGitHubSyncConfig({ githubToken: tokenToUse });
-      } catch (_) {}
-
       const res = await pushFullCodeToGitHub(document, tokenToUse);
       if (res.success) {
         setPushResultMessage(
@@ -282,9 +292,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onNotification('Pomyślnie wysłano CAŁY KOD PROGRAMU do GitHub! Vercel automatycznie publikuje aktualizację.');
         }
       } else {
+        setPushResultMessage(null);
         setPushResultError(res.error || 'Wystąpił błąd podczas wysyłania programu do GitHub.');
+        if (res.badCredentials || /bad credentials|wygasł|nieprawidłowy/i.test(res.error || '')) {
+          await clearSavedGitHubToken();
+          setPatTokenInput('');
+          setGhConfig((prev) => ({ ...prev, githubToken: '' }));
+        }
       }
     } catch (err: any) {
+      setPushResultMessage(null);
       setPushResultError(err?.message || 'Nieznany błąd podczas wysyłania kodu programu.');
     } finally {
       setIsPushingFullCode(false);
@@ -975,30 +992,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               {/* Pole wprowadzania Tokena GitHub */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-200 flex items-center justify-between">
+                <label className="block text-xs font-bold text-slate-200 flex items-center justify-between gap-2 flex-wrap">
                   <span className="flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-amber-400" />
                     Token GitHub (Personal Access Token)
                   </span>
-                  <a
-                    href="https://github.com/settings/tokens/new?scopes=repo&description=EuroKonwerter-AutoDeploy"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-amber-400 hover:underline flex items-center gap-1 font-normal"
-                  >
-                    <span>Wygeneruj token na GitHub</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+                  <div className="flex items-center gap-3">
+                    {(patTokenInput.trim() || ghConfig.githubToken) && (
+                      <button
+                        type="button"
+                        onClick={handleClearSavedToken}
+                        disabled={isPushingFullCode || isPushingDatabase}
+                        className="text-xs text-red-400 hover:text-red-300 hover:underline flex items-center gap-1 font-normal cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Wyczyść zapisany token</span>
+                      </button>
+                    )}
+                    <a
+                      href="https://github.com/settings/tokens/new?scopes=repo&description=EuroKonwerter-AutoDeploy"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs text-amber-400 hover:underline flex items-center gap-1 font-normal"
+                    >
+                      <span>Wygeneruj token na GitHub</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
                 </label>
-                <input
-                  type="password"
-                  value={patTokenInput}
-                  onChange={(e) => setPatTokenInput(e.target.value)}
-                  placeholder="Wklej swój token (np. ghp_... lub github_pat_...)"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-400 text-white font-mono text-xs placeholder:text-slate-600 outline-none transition-all"
-                />
+                <div className="relative">
+                  <input
+                    type={showPatToken ? 'text' : 'password'}
+                    value={patTokenInput}
+                    onChange={(e) => setPatTokenInput(e.target.value)}
+                    placeholder="Wklej swój token (np. ghp_... lub github_pat_...)"
+                    className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-400 text-white font-mono text-xs placeholder:text-slate-600 outline-none transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPatToken((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 cursor-pointer"
+                    title={showPatToken ? 'Ukryj token' : 'Pokaż token'}
+                  >
+                    {showPatToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
                 <p className="text-[11px] text-slate-500">
-                  Wymaga uprawnienia <strong className="text-slate-400">repo</strong>. Token zostanie bezpiecznie zapamiętany w Twojej przeglądarce i nie musisz go wpisywać ponownie.
+                  Wymaga uprawnienia <strong className="text-slate-400">repo</strong>. Token zostanie bezpiecznie zapamiętany dopiero po pomyślnym połączeniu z GitHub.
                 </p>
               </div>
 

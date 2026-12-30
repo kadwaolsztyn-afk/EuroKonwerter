@@ -88,6 +88,10 @@ export function mergeDocuments(
         target.coding = newRow.coding;
         changed = true;
       }
+      if (newRow.bumperRemovalRequired && !target.bumperRemovalRequired) {
+        target.bumperRemovalRequired = true;
+        changed = true;
+      }
       if (changed) {
         updatedCount++;
       }

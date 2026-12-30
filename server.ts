@@ -46,6 +46,12 @@ try {
   }
 } catch (_) {}
 
+function atomicWriteFileSync(targetPath: string, content: string): void {
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, content, 'utf-8');
+  fs.renameSync(tmpPath, targetPath);
+}
+
 /**
  * Synchronizes the catalog JSON document across all repository and runtime locations:
  * 1. root data-catalog.json (runtime & portable engine)
@@ -103,13 +109,13 @@ function syncDocumentEverywhere(document: any) {
     }
 
     // 1. Root data-catalog.json
-    fs.writeFileSync(DATA_FILE, jsonStr, 'utf-8');
+    atomicWriteFileSync(DATA_FILE, jsonStr);
 
     // 2. public/data-catalog.json (tracked by Git & served statically)
     try {
       const publicDir = path.dirname(PUBLIC_DATA_FILE);
       if (!fs.existsSync(publicDir)) fs.mkdirSync(publicDir, { recursive: true });
-      fs.writeFileSync(PUBLIC_DATA_FILE, jsonStr, 'utf-8');
+      atomicWriteFileSync(PUBLIC_DATA_FILE, jsonStr);
     } catch (pubErr) {
       console.warn('Could not write to public/data-catalog.json:', pubErr);
     }
@@ -148,7 +154,7 @@ export const INITIAL_COMPREHENSIVE_CATALOG: ImportedDocument = {
 // Backwards compatibility alias
 export const INITIAL_35_BRANDS_DOCUMENT = INITIAL_COMPREHENSIVE_CATALOG;
 `;
-        fs.writeFileSync(SOURCE_CATALOG_FILE, tsContent, 'utf-8');
+        atomicWriteFileSync(SOURCE_CATALOG_FILE, tsContent);
         console.log(`[Source Sync] Successfully synced ${totalRows} rows to src/data/initialCatalog.ts for AI Studio & GitHub.`);
       }
     } catch (srcErr) {
@@ -852,14 +858,109 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
 
   function saveGitHubSecretToken(token: string): void {
     try {
-      if (token && token.trim()) {
+      const normalized = normalizeGitHubToken(token);
+      if (normalized) {
         fs.writeFileSync(
           GITHUB_SECRET_TOKEN_FILE,
-          JSON.stringify({ token: token.trim(), updatedAt: new Date().toISOString() }, null, 2),
+          JSON.stringify({ token: normalized, updatedAt: new Date().toISOString() }, null, 2),
           'utf-8'
         );
       }
     } catch (_) {}
+  }
+
+  function clearSavedGitHubSecretToken(): void {
+    try {
+      if (fs.existsSync(GITHUB_SECRET_TOKEN_FILE)) {
+        fs.unlinkSync(GITHUB_SECRET_TOKEN_FILE);
+      }
+    } catch (_) {}
+  }
+
+  function normalizeGitHubToken(raw: string): string {
+    return (raw || '')
+      .trim()
+      .replace(/^(Bearer|token)\s+/i, '')
+      .trim();
+  }
+
+  function sanitizeTokenFromMessage(msg: string, token: string): string {
+    if (!msg) return msg;
+    const clean = normalizeGitHubToken(token);
+    if (!clean) return msg;
+    return msg
+      .split(clean).join('***')
+      .split(encodeURIComponent(clean)).join('***');
+  }
+
+  async function verifyGitHubTokenAccess(
+    owner: string,
+    repo: string,
+    token: string
+  ): Promise<{ ok: boolean; status?: number; badCredentials?: boolean; error?: string }> {
+    const cleanToken = normalizeGitHubToken(token);
+    if (!cleanToken) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Brak tokena GitHub (Personal Access Token). Wklej token w ustawieniach, aby wysłać zmiany.',
+      };
+    }
+
+    try {
+      const repoRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
+        headers: {
+          Accept: 'application/vnd.github.v3+json',
+          Authorization: `Bearer ${cleanToken}`,
+          'User-Agent': 'EuroKonwerter-Sync',
+        },
+      });
+
+      if (repoRes.status === 401) {
+        clearSavedGitHubSecretToken();
+        return {
+          ok: false,
+          status: 401,
+          badCredentials: true,
+          error:
+            'Token GitHub wygasł lub jest nieprawidłowy (Bad credentials). Stary token został wyczyszczony — kliknij „Wygeneruj token na GitHub”, utwórz nowy token z uprawnieniem „repo” i wklej go poniżej.',
+        };
+      }
+
+      if (repoRes.status === 403) {
+        const errData = (await repoRes.json().catch(() => ({}))) as any;
+        return {
+          ok: false,
+          status: 403,
+          error: `Brak uprawnień GitHub dla tego tokena (${errData?.message || 'Forbidden'}). Upewnij się, że token ma zaznaczone uprawnienie „repo”.`,
+        };
+      }
+
+      if (repoRes.status === 404) {
+        return {
+          ok: false,
+          status: 404,
+          error: `Nie znaleziono repozytorium ${owner}/${repo} lub token nie ma do niego dostępu (wymagane uprawnienie „repo”).`,
+        };
+      }
+
+      if (repoRes.ok) {
+        const repoData = (await repoRes.json().catch(() => ({}))) as any;
+        if (repoData?.permissions && repoData.permissions.push === false) {
+          return {
+            ok: false,
+            status: 403,
+            error:
+              'Twój token GitHub ma dostęp tylko do odczytu. Wygeneruj nowy token z uprawnieniem zapisu „repo”.',
+          };
+        }
+      }
+
+      return { ok: true };
+    } catch (_) {
+      // Network hiccup during preflight shouldn't block git/REST fallback with clear reporting
+      return { ok: true };
+    }
   }
 
   // GET direct download of current data-catalog.json
@@ -943,7 +1044,7 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
   // POST GitHub sync configuration
   app.post('/api/sync/github/config', (req, res) => {
     try {
-      const { config } = req.body;
+      const { config, clearToken } = req.body;
       if (!config || typeof config !== 'object') {
         return res.status(400).json({ success: false, error: 'Nieprawidłowe dane konfiguracji GitHub.' });
       }
@@ -954,8 +1055,10 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
         } catch {}
       }
 
-      // Persist secret token securely in gitignored file so it's not lost
-      if (config.githubToken && typeof config.githubToken === 'string' && config.githubToken.trim()) {
+      if (clearToken === true) {
+        clearSavedGitHubSecretToken();
+      } else if (config.githubToken && typeof config.githubToken === 'string' && config.githubToken.trim()) {
+        // Persist secret token securely in gitignored file so it's not lost
         saveGitHubSecretToken(config.githubToken.trim());
       }
 
@@ -969,6 +1072,16 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
         config: { ...updated, githubToken: savedSecretToken },
         hasSavedToken: Boolean(savedSecretToken),
       });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // DELETE saved GitHub token
+  app.delete('/api/sync/github/token', (_req, res) => {
+    try {
+      clearSavedGitHubSecretToken();
+      return res.json({ success: true });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -1296,7 +1409,7 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
               'User-Agent': 'AutoLamp-PriceCatalog-Sync/1.0',
               'Accept': 'application/json, text/plain, */*',
             },
-            signal: AbortSignal.timeout(3500),
+            signal: AbortSignal.timeout(10000),
           });
           if (fileRes.ok) {
             const text = await fileRes.text();
@@ -1381,6 +1494,27 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
           success: false,
           error: 'Pobrany plik nie posiada poprawnej struktury katalogu modeli.',
         });
+      }
+
+      // Preserve local bumperRemovalRequired flags if remote catalog has not explicitly set them
+      if (fs.existsSync(DATA_FILE)) {
+        try {
+          const existingRaw = fs.readFileSync(DATA_FILE, 'utf-8');
+          const existingDoc = JSON.parse(existingRaw);
+          if (existingDoc && Array.isArray(existingDoc.rows)) {
+            const localBumperById = new Map<number, boolean>();
+            for (const er of existingDoc.rows) {
+              if (er && typeof er.id === 'number' && typeof er.bumperRemovalRequired === 'boolean') {
+                localBumperById.set(er.id, er.bumperRemovalRequired);
+              }
+            }
+            documentToSave.rows = documentToSave.rows.map((r: any) =>
+              r && r.bumperRemovalRequired === undefined && localBumperById.has(r.id)
+                ? { ...r, bumperRemovalRequired: localBumperById.get(r.id) }
+                : r
+            );
+          }
+        } catch (_) {}
       }
 
       // Sync everywhere: DATA_FILE, public/data-catalog.json & src/data/initialCatalog.ts
@@ -1509,12 +1643,12 @@ async function pushViaGitHubRestApiOnServer(
   token: string,
   commitMessage: string,
   pushFullCode = false
-): Promise<{ success: boolean; commitSha?: string; error?: string }> {
+): Promise<{ success: boolean; commitSha?: string; badCredentials?: boolean; error?: string }> {
   try {
-    const cleanToken = token.trim();
+    const cleanToken = token.trim().replace(/^(Bearer|token)\s+/i, '').trim();
     const headers: Record<string, string> = {
       Accept: 'application/vnd.github.v3+json',
-      Authorization: cleanToken.startsWith('Bearer ') || cleanToken.startsWith('token ') ? cleanToken : `Bearer ${cleanToken}`,
+      Authorization: `Bearer ${cleanToken}`,
       'Content-Type': 'application/json',
       'User-Agent': 'EuroKonwerter-Sync',
     };
@@ -1523,6 +1657,18 @@ async function pushViaGitHubRestApiOnServer(
     const refRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/refs/heads/${branch}`, { headers });
     if (!refRes.ok) {
       const err = (await refRes.json().catch(() => ({}))) as any;
+      if (refRes.status === 401) {
+        try {
+          const secretFile = path.join(process.cwd(), '.github-secret-token.json');
+          if (fs.existsSync(secretFile)) fs.unlinkSync(secretFile);
+        } catch (_) {}
+        return {
+          success: false,
+          badCredentials: true,
+          error:
+            'Token GitHub wygasł lub jest nieprawidłowy (Bad credentials). Stary token został wyczyszczony — kliknij „Wygeneruj token na GitHub”, utwórz nowy token z uprawnieniem „repo” i wklej go poniżej.',
+        };
+      }
       return { success: false, error: `Nie można pobrać gałęzi ${branch}: ${err?.message || refRes.statusText}` };
     }
     const refData = (await refRes.json()) as any;
@@ -1723,18 +1869,28 @@ async function pushViaGitHubRestApiOnServer(
       }
 
       let authToken = token || req.headers.authorization?.replace(/^Bearer\s+/i, '') || getSavedGitHubSecretToken() || process.env.GITHUB_TOKEN || cfg.githubToken;
-      if (!authToken || !authToken.trim()) {
+      const cleanToken = normalizeGitHubToken(authToken || '');
+      if (!cleanToken) {
         return res.status(400).json({
           success: false,
           error: 'Brak tokena GitHub (Personal Access Token). Wklej token w ustawieniach bazy, aby wysłać zmiany.',
         });
       }
 
-      const cleanToken = authToken.trim();
-      saveGitHubSecretToken(cleanToken);
-
       const effectiveRepoUrl = repoUrl || cfg.repoUrl || 'https://github.com/kadwaolsztyn-afk/EuroKonwerter';
       const { owner, repo } = parseRepo(effectiveRepoUrl);
+
+      // Verify token with GitHub BEFORE saving it or modifying local files/git
+      const tokenCheck = await verifyGitHubTokenAccess(owner, repo, cleanToken);
+      if (!tokenCheck.ok) {
+        return res.status(tokenCheck.status || 401).json({
+          success: false,
+          badCredentials: Boolean(tokenCheck.badCredentials),
+          error: tokenCheck.error,
+        });
+      }
+
+      saveGitHubSecretToken(cleanToken);
 
       // 2. If a document payload is provided, process base64 images and sync to disk
       let docToPush = document;
@@ -1787,7 +1943,7 @@ async function pushViaGitHubRestApiOnServer(
           ? `Aktualizacja calego programu i bazy EuroKonwerter (${docToPush?.rows?.length || 461} pozycji, ${uploadsCount} zdjęć, wersja ${versionStr}) - Auto-deploy Vercel`
           : `Aktualizacja bazy (${docToPush?.rows?.length || 461} pozycji, ${uploadsCount} zdjęć, wersja ${versionStr})`);
 
-      const gitRemoteAuthUrl = `https://${encodeURIComponent(cleanToken)}@github.com/${owner}/${repo}.git`;
+      const gitRemoteAuthUrl = `https://x-access-token:${encodeURIComponent(cleanToken)}@github.com/${owner}/${repo}.git`;
       const execOpts = { cwd: process.cwd(), encoding: 'utf-8' as const, timeout: 120000 };
 
       try {
@@ -1891,6 +2047,14 @@ async function pushViaGitHubRestApiOnServer(
           console.log('[Git Push] Executing direct GitHub Git Data API fallback from server...');
           const restResult = await pushViaGitHubRestApiOnServer(owner, repo, branch, cleanToken, msg, pushFullCode);
           if (!restResult.success) {
+            if (restResult.badCredentials) {
+              clearSavedGitHubSecretToken();
+              return res.status(401).json({
+                success: false,
+                badCredentials: true,
+                error: restResult.error,
+              });
+            }
             throw new Error(restResult.error || 'Błąd wysyłania przez Git CLI oraz GitHub API');
           }
           commitSha = restResult.commitSha || commitSha;
@@ -1926,10 +2090,12 @@ async function pushViaGitHubRestApiOnServer(
         } catch (_) {}
       }
     } catch (err: any) {
-      console.error('[GitHub Push Error]:', err);
+      const rawErr = err.stderr || err.message || 'Nieznany błąd';
+      const safeErr = sanitizeTokenFromMessage(String(rawErr), String(req.body?.token || getSavedGitHubSecretToken() || ''));
+      console.error('[GitHub Push Error]:', safeErr);
       return res.status(500).json({
         success: false,
-        error: `Błąd podczas wysyłania do GitHub: ${err.stderr || err.message || 'Nieznany błąd'}`,
+        error: `Błąd podczas wysyłania do GitHub: ${safeErr}`,
       });
     }
   });

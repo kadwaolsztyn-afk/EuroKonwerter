@@ -691,7 +691,7 @@ export function generateHtmlFromRows(fileName: string, rows: DocumentRow[]): str
           <tr>
             <td>${r.lp}</td>
             <td class="brand-cell">${r.brand}</td>
-            <td class="model-cell">${r.model}</td>
+            <td class="model-cell">${r.model}${r.bumperRemovalRequired ? '<br><span style="color:#fbbf24;font-size:10px;font-weight:700;">Wymagany demontaż zderzaka</span>' : ''}</td>
             <td>${r.factoryCode}</td>
             <td>${r.years}</td>
             <td>${r.staticSignal}</td>
@@ -946,6 +946,7 @@ export async function importDocumentFromFile(
             installation,
             coding,
             lampCount,
+            bumperRemovalRequired: Boolean(r.bumperRemovalRequired),
             imageUrl,
             imageAlt,
             customNotes,

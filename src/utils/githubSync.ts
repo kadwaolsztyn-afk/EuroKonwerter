@@ -137,6 +137,29 @@ export async function saveGitHubSyncConfig(config: Partial<GitHubSyncConfig>): P
   return updated;
 }
 
+export function normalizeGitHubToken(raw?: string | null): string {
+  return (raw || '')
+    .trim()
+    .replace(/^(Bearer|token)\s+/i, '')
+    .trim();
+}
+
+export async function clearSavedGitHubToken(): Promise<void> {
+  try {
+    localStorage.removeItem(PERSISTENT_PAT_KEY);
+    const saved = localStorage.getItem(CONFIG_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      parsed.githubToken = '';
+      localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(parsed));
+    }
+  } catch (_) {}
+
+  try {
+    await fetch('/api/sync/github/token', { method: 'DELETE' });
+  } catch (_) {}
+}
+
 /**
  * Helper to fetch a URL safely with a timeout
  */
@@ -293,7 +316,7 @@ export async function pullDatabaseFromGitHub(customConfig?: Partial<GitHubSyncCo
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ config }),
-    }, 6000);
+    }, 15000);
 
     const contentType = response.headers.get('content-type') || '';
     if (response.ok && contentType.includes('application/json')) {
@@ -303,7 +326,7 @@ export async function pullDatabaseFromGitHub(customConfig?: Partial<GitHubSyncCo
         if (doc.importedAt && typeof doc.importedAt === 'string') {
           doc.importedAt = new Date(doc.importedAt);
         }
-        await saveDocumentToStorage(doc);
+        await saveDocumentToStorage(doc, { skipServerSync: true });
         saveGitHubSyncConfig({
           lastSynced: new Date().toISOString(),
           lastTotalRows: doc.rows.length,
@@ -712,11 +735,11 @@ async function commitFilesViaGitDataApi(
   files: Array<{ path: string; content: string }>,
   token: string,
   commitMessage: string
-): Promise<{ success: boolean; sha?: string; error?: string }> {
-  const cleanToken = token.trim();
+): Promise<{ success: boolean; sha?: string; badCredentials?: boolean; error?: string }> {
+  const cleanToken = normalizeGitHubToken(token);
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github.v3+json',
-    Authorization: cleanToken.startsWith('Bearer ') || cleanToken.startsWith('token ') ? cleanToken : `Bearer ${cleanToken}`,
+    Authorization: `Bearer ${cleanToken}`,
     'Content-Type': 'application/json',
   };
 
@@ -725,6 +748,15 @@ async function commitFilesViaGitDataApi(
     const refRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/refs/heads/${branch}`, { headers });
     if (!refRes.ok) {
       const err = await refRes.json().catch(() => ({}));
+      if (refRes.status === 401) {
+        await clearSavedGitHubToken();
+        return {
+          success: false,
+          badCredentials: true,
+          error:
+            'Token GitHub wygasł lub jest nieprawidłowy (Bad credentials). Stary token został wyczyszczony — kliknij „Wygeneruj token na GitHub”, utwórz nowy token z uprawnieniem „repo” i wklej go ponownie.',
+        };
+      }
       return { success: false, error: `Nie można pobrać gałęzi ${branch}: ${err.message || refRes.statusText}` };
     }
     const refData = await refRes.json();
@@ -827,22 +859,20 @@ export async function pushDatabaseToGitHub(
   success: boolean;
   message?: string;
   error?: string;
+  badCredentials?: boolean;
   pushedFiles?: string[];
   commitSha?: string;
   version?: string;
 }> {
   const config = getGitHubSyncConfig();
   const persistentPat = localStorage.getItem(PERSISTENT_PAT_KEY) || '';
-  const authToken = (token || config.githubToken || persistentPat || '').trim();
+  const authToken = normalizeGitHubToken(token || config.githubToken || persistentPat);
   if (!authToken) {
     return {
       success: false,
       error: 'Brak tokena GitHub (Personal Access Token). Wklej token w ustawieniach, aby wysłać zmiany do repozytorium.',
     };
   }
-  try {
-    localStorage.setItem(PERSISTENT_PAT_KEY, authToken);
-  } catch (_) {}
 
   const parsedRepo = parseGitHubRepoUrl(config.repoUrl);
   if (!parsedRepo) {
@@ -883,33 +913,61 @@ export async function pushDatabaseToGitHub(
       }),
     });
 
-    if (serverRes.ok) {
-      const data = await serverRes.json();
-      if (data && data.success) {
-        // Update local config
-        await saveGitHubSyncConfig({
-          lastPushed: now.toISOString(),
-          lastSynced: now.toISOString(),
-          lastVersion: data.version || version,
-          lastTotalRows: docWithVersion.rows.length,
-          githubToken: authToken,
-        });
+    const contentType = serverRes.headers.get('content-type') || '';
+    const data = contentType.includes('application/json') ? await serverRes.json().catch(() => null) : null;
 
-        // Sync to local client storage
-        await saveDocumentToStorage(docWithVersion);
+    if (serverRes.ok && data && data.success) {
+      // Persist token only after push succeeds
+      try {
+        localStorage.setItem(PERSISTENT_PAT_KEY, authToken);
+      } catch (_) {}
+      await saveGitHubSyncConfig({
+        lastPushed: now.toISOString(),
+        lastSynced: now.toISOString(),
+        lastVersion: data.version || version,
+        lastTotalRows: docWithVersion.rows.length,
+        githubToken: authToken,
+      });
 
-        return {
-          success: true,
-          message: data.message || `Pomyślnie wysłano zaktualizowaną bazę oraz zdjęcia do GitHub! Vercel automatycznie rozpoczął wdrażanie.`,
-          commitSha: data.commitSha,
-          version: data.version || version,
-        };
-      } else if (data && data.error) {
-        console.warn('[GitHub Sync] Server push returned error, falling back to direct Git Data API:', data.error);
-      }
-    } else {
-      const errData = await serverRes.json().catch(() => ({}));
-      console.warn('[GitHub Sync] Server push returned HTTP error, falling back to direct Git Data API:', errData?.error || serverRes.statusText);
+      // Sync to local client storage
+      await saveDocumentToStorage(docWithVersion);
+
+      return {
+        success: true,
+        message: data.message || `Pomyślnie wysłano zaktualizowaną bazę oraz zdjęcia do GitHub! Vercel automatycznie rozpoczął wdrażanie.`,
+        commitSha: data.commitSha,
+        version: data.version || version,
+      };
+    }
+
+    const errMessage = data?.error || serverRes.statusText || '';
+    const isBadCredentials =
+      serverRes.status === 401 ||
+      Boolean(data?.badCredentials) ||
+      /bad credentials/i.test(errMessage);
+
+    if (isBadCredentials) {
+      await clearSavedGitHubToken();
+      return {
+        success: false,
+        badCredentials: true,
+        error:
+          errMessage ||
+          'Token GitHub wygasł lub jest nieprawidłowy (Bad credentials). Stary token został wyczyszczony — kliknij „Wygeneruj token na GitHub”, utwórz nowy token z uprawnieniem „repo” i wklej go ponownie.',
+      };
+    }
+
+    if (serverRes.status === 403) {
+      return {
+        success: false,
+        error: errMessage || 'Brak uprawnień zapisu dla tego tokena GitHub (wymagane uprawnienie „repo”).',
+      };
+    }
+
+    if (data && data.error) {
+      console.warn('[GitHub Sync] Server push returned error, falling back to direct Git Data API:', data.error);
+    } else if (!serverRes.ok) {
+      console.warn('[GitHub Sync] Server push returned HTTP error, falling back to direct Git Data API:', errMessage);
     }
   } catch (serverErr) {
     console.warn('[GitHub Sync] Server push endpoint unreachable, falling back to direct API:', serverErr);
@@ -934,9 +992,14 @@ export async function pushDatabaseToGitHub(
   if (!gitRes.success) {
     return {
       success: false,
+      badCredentials: gitRes.badCredentials,
       error: gitRes.error || 'Błąd podczas wysyłania plików do Git Data API.',
     };
   }
+
+  try {
+    localStorage.setItem(PERSISTENT_PAT_KEY, authToken);
+  } catch (_) {}
 
   const pushedFiles = filesToPush.map((f) => f.path);
   const lastCommitSha = gitRes.sha;
@@ -1103,12 +1166,14 @@ export async function pushFullCodeToGitHub(
   success: boolean;
   message?: string;
   error?: string;
+  badCredentials?: boolean;
   commitSha?: string;
   version?: string;
 }> {
   const config = getGitHubSyncConfig();
-  const authToken = token || config.githubToken;
-  if (!authToken || !authToken.trim()) {
+  const persistentPat = localStorage.getItem(PERSISTENT_PAT_KEY) || '';
+  const authToken = normalizeGitHubToken(token || config.githubToken || persistentPat);
+  if (!authToken) {
     return {
       success: false,
       error: 'Brak tokena GitHub (Personal Access Token). Podaj token w oknie wysyłki, aby wysłać cały program.',
@@ -1142,7 +1207,7 @@ export async function pushFullCodeToGitHub(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         document: docWithVersion,
-        token: authToken.trim(),
+        token: authToken,
         repoUrl: config.repoUrl,
         commitMessage: commitMsg,
         branch: 'main',
@@ -1152,12 +1217,15 @@ export async function pushFullCodeToGitHub(
 
     const data = await serverRes.json().catch(() => ({}));
     if (serverRes.ok && data && data.success) {
+      try {
+        localStorage.setItem(PERSISTENT_PAT_KEY, authToken);
+      } catch (_) {}
       await saveGitHubSyncConfig({
         lastPushed: now.toISOString(),
         lastSynced: now.toISOString(),
         lastVersion: data.version || version,
         lastTotalRows: docWithVersion.rows.length,
-        githubToken: authToken.trim(),
+        githubToken: authToken,
       });
       await saveDocumentToStorage(docWithVersion);
 
@@ -1168,9 +1236,20 @@ export async function pushFullCodeToGitHub(
         version: data.version || version,
       };
     } else {
+      const errMessage = data?.error || `Błąd serwera podczas wysyłania programu (${serverRes.statusText})`;
+      const isBadCredentials =
+        serverRes.status === 401 ||
+        Boolean(data?.badCredentials) ||
+        /bad credentials/i.test(errMessage);
+
+      if (isBadCredentials) {
+        await clearSavedGitHubToken();
+      }
+
       return {
         success: false,
-        error: data.error || `Błąd serwera podczas wysyłania programu (${serverRes.statusText})`,
+        badCredentials: isBadCredentials,
+        error: errMessage,
       };
     }
   } catch (err: any) {

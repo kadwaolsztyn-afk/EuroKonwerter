@@ -22,6 +22,7 @@ export interface DocumentRow {
   installation: string;
   coding: string;
   lampCount: string;
+  bumperRemovalRequired?: boolean;
   imageUrl?: string;
   imageAlt?: string;
   customNotes?: string;

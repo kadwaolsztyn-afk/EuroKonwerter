@@ -50,6 +50,7 @@ function mergeWithInitialCatalog(doc: ImportedDocument): ImportedDocument {
 
     return {
       ...row,
+      bumperRemovalRequired: row.bumperRemovalRequired !== undefined ? row.bumperRemovalRequired : initRow.bumperRemovalRequired,
       imageUrl: (initHasRealPhoto && localNeedsPhoto) ? initRow.imageUrl : (row.imageUrl || initRow.imageUrl),
       multimediaImageUrl: (initRow.multimediaImageUrl && localNeedsMmPhoto) ? initRow.multimediaImageUrl : (row.multimediaImageUrl || initRow.multimediaImageUrl),
     };
@@ -200,7 +201,10 @@ export async function fetchMasterCatalogFromServer(): Promise<ImportedDocument |
 /**
  * Saves the current document state into IndexedDB, localStorage, and synchronizes to server
  */
-export async function saveDocumentToStorage(document: ImportedDocument): Promise<void> {
+export async function saveDocumentToStorage(
+  document: ImportedDocument,
+  options?: { skipServerSync?: boolean }
+): Promise<void> {
   if (!document || !Array.isArray(document.rows) || document.rows.length === 0) {
     return;
   }
@@ -250,10 +254,12 @@ export async function saveDocumentToStorage(document: ImportedDocument): Promise
     } catch (_) {}
   }
 
-  // 3. Sync to server master storage if available
-  saveMasterCatalogToServer(docWithVersion).catch((e) => {
-    console.warn('Background server sync notice:', e);
-  });
+  // 3. Sync to server master storage if available (skip when document just came from server)
+  if (!options?.skipServerSync) {
+    saveMasterCatalogToServer(docWithVersion).catch((e) => {
+      console.warn('Background server sync notice:', e);
+    });
+  }
 }
 
 /**
@@ -330,6 +336,7 @@ export function exportFullBackupJSON(document: ImportedDocument): void {
         installation: row.installation,
         coding: row.coding,
         lampCount: row.lampCount,
+        bumperRemovalRequired: Boolean(row.bumperRemovalRequired),
         imageUrl: row.imageUrl,
         imageAlt: row.imageAlt,
         customNotes: row.customNotes,
@@ -575,7 +582,7 @@ export async function checkAndApplyServerCatalogUpdate(localDoc: ImportedDocumen
         console.log(`[Link Sync Background] Updating catalog (${serverVersion} vs ${localVersion})...`);
         const serverDoc = await fetchMasterCatalogFromServer();
         if (serverDoc && serverDoc.rows && serverDoc.rows.length >= 460) {
-          await saveDocumentToStorage(serverDoc);
+          await saveDocumentToStorage(serverDoc, { skipServerSync: true });
           return true;
         }
       }
@@ -655,7 +662,7 @@ export async function loadDocumentFromStorage(): Promise<ImportedDocument | null
       if (statusData.exists) {
         const serverDoc = await fetchMasterCatalogFromServer();
         if (serverDoc && serverDoc.rows && serverDoc.rows.length >= 460) {
-          saveDocumentToStorage(serverDoc).catch(() => {});
+          saveDocumentToStorage(serverDoc, { skipServerSync: true }).catch(() => {});
           return serverDoc;
         }
       }

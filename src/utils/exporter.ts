@@ -21,6 +21,7 @@ export async function exportToExcel(doc: ImportedDocument) {
     { header: 'Instalacja', key: 'installation', width: 12 },
     { header: 'Kodowanie', key: 'coding', width: 12 },
     { header: 'Ilość lamp', key: 'lampCount', width: 12 },
+    { header: 'Demontaż zderzaka', key: 'bumperRemovalRequired', width: 20 },
   ];
 
   // Style header row
@@ -48,6 +49,7 @@ export async function exportToExcel(doc: ImportedDocument) {
       installation: row.installation,
       coding: row.coding,
       lampCount: row.lampCount,
+      bumperRemovalRequired: row.bumperRemovalRequired ? 'Wymagany' : 'Nie',
     });
   });
 

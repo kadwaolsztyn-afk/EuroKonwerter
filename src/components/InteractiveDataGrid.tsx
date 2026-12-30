@@ -34,6 +34,8 @@ import {
   Sparkles,
   Layers,
   Plus,
+  AlertTriangle,
+  Wrench,
 } from 'lucide-react';
 import { ImportedDocument, DocumentRow, MultimediaItem } from '../types';
 import { PriceModifierPanel } from './PriceModifierPanel';
@@ -198,7 +200,7 @@ interface InteractiveDataGridProps {
   onExportExcel?: () => void;
   onUpdateRowImage?: (rowId: number, imageUrl: string) => void;
   onBatchAttachImages?: (files: File[]) => void;
-  onUpdateRows?: (updatedRows: DocumentRow[]) => void;
+  onUpdateRows?: (updatedRows: DocumentRow[], notificationMessage?: string) => void;
   readOnly?: boolean;
   showBrokerPrices?: boolean;
 }
@@ -309,6 +311,7 @@ interface PositionGridCardProps {
   showBrokerPrices: boolean;
   readOnly?: boolean;
   onOpenDetails: (row: DocumentRow, initialTab?: 'lighting' | 'multimedia' | string) => void;
+  onToggleBumperRemoval?: (row: DocumentRow, checked: boolean) => void;
 }
 
 const PositionGridCardComponent: React.FC<PositionGridCardProps> = ({
@@ -316,6 +319,7 @@ const PositionGridCardComponent: React.FC<PositionGridCardProps> = ({
   showBrokerPrices,
   readOnly = false,
   onOpenDetails,
+  onToggleBumperRemoval,
 }) => {
   const [activeCardTab, setActiveCardTab] = useState<'lighting' | 'multimedia'>('lighting');
 
@@ -491,6 +495,30 @@ const PositionGridCardComponent: React.FC<PositionGridCardProps> = ({
                 </div>
               </div>
             )}
+
+            {row.bumperRemovalRequired && (
+              <div className="mt-2 bg-amber-500/15 border border-amber-500/40 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>Wymagany demontaż zderzaka</span>
+              </div>
+            )}
+
+            {!readOnly && onToggleBumperRemoval && (
+              <label
+                onClick={(e) => e.stopPropagation()}
+                className="mt-2 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-amber-400/50 cursor-pointer select-none transition-colors"
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(row.bumperRemovalRequired)}
+                  onChange={(e) => onToggleBumperRemoval(row, e.target.checked)}
+                  className="w-3.5 h-3.5 rounded accent-amber-400 cursor-pointer shrink-0"
+                />
+                <span className="text-[11px] font-semibold text-slate-200">
+                  Wymagany demontaż zderzaka
+                </span>
+              </label>
+            )}
           </div>
         ) : hasMultimedia ? (
           <div className="bg-slate-950/85 rounded-xl p-2.5 border border-slate-800 space-y-2 text-xs">
@@ -589,6 +617,7 @@ interface DataGridTableRowProps {
   onOpenDetails: (row: DocumentRow, initialTab?: 'lighting' | 'multimedia' | string) => void;
   onOpenImageModal: (row: DocumentRow) => void;
   onUploadImageClick?: (row: DocumentRow) => void;
+  onToggleBumperRemoval?: (row: DocumentRow, checked: boolean) => void;
 }
 
 const DataGridTableRow = React.memo<DataGridTableRowProps>(({
@@ -599,6 +628,7 @@ const DataGridTableRow = React.memo<DataGridTableRowProps>(({
   onOpenDetails,
   onOpenImageModal,
   onUploadImageClick,
+  onToggleBumperRemoval,
 }) => {
   return (
     <tr className="hover:bg-slate-800/60 transition-colors group text-slate-200">
@@ -614,7 +644,13 @@ const DataGridTableRow = React.memo<DataGridTableRowProps>(({
 
       {/* Model */}
       <td className="py-2.5 px-3 font-semibold text-white whitespace-nowrap">
-        {row.model}
+        <div>{row.model}</div>
+        {readOnly && row.bumperRemovalRequired && (
+          <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded">
+            <AlertTriangle className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+            <span>Wymagany demontaż zderzaka</span>
+          </div>
+        )}
       </td>
 
       {/* Kod fabryczny */}
@@ -773,6 +809,24 @@ const DataGridTableRow = React.memo<DataGridTableRowProps>(({
         </button>
       </td>
 
+      {/* Demontaż zderzaka (tylko w Ustawieniach) */}
+      {!readOnly && (
+        <td className="py-2.5 px-2 text-center">
+          <label
+            className="inline-flex items-center justify-center p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer"
+            title="Wymagany demontaż zderzaka"
+          >
+            <input
+              type="checkbox"
+              checked={Boolean(row.bumperRemovalRequired)}
+              onChange={(e) => onToggleBumperRemoval?.(row, e.target.checked)}
+              className="w-4 h-4 rounded accent-amber-400 cursor-pointer"
+              aria-label={`Wymagany demontaż zderzaka - ${row.brand} ${row.model}`}
+            />
+          </label>
+        </td>
+      )}
+
       {/* Karta / Szczegóły */}
       <td className="py-2.5 px-2 text-center">
         <button
@@ -847,7 +901,7 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
 
     if (onUpdateRows) {
       const updatedRows = document.rows.map((r) => (r.id === rowToUpdate.id ? updatedRow : r));
-      onUpdateRows(updatedRows);
+      onUpdateRows(updatedRows, 'Zapisano dane multimediów.');
     }
     setSelectedDetailsRow(updatedRow);
     setMultimediaSavedToast(true);
@@ -1179,6 +1233,30 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
 
   const [lightingUrlInput, setLightingUrlInput] = useState('');
   const [lightingSavedToast, setLightingSavedToast] = useState(false);
+  const [lightingBumperSavedToast, setLightingBumperSavedToast] = useState(false);
+
+  const handleToggleBumperRemoval = useCallback(
+    (row: DocumentRow, checked: boolean) => {
+      const updatedRow: DocumentRow = {
+        ...row,
+        bumperRemovalRequired: checked,
+      };
+      if (onUpdateRows) {
+        const updatedRows = document.rows.map((r) => (r.id === row.id ? updatedRow : r));
+        onUpdateRows(
+          updatedRows,
+          checked
+            ? `Zaznaczono „Wymagany demontaż zderzaka” (${row.brand} ${row.model}).`
+            : `Odznaczono „Wymagany demontaż zderzaka” (${row.brand} ${row.model}).`
+        );
+      }
+      setSelectedDetailsRow((prev) => (prev && prev.id === row.id ? updatedRow : prev));
+      setActiveImageModal((prev) => (prev && prev.row.id === row.id ? { row: updatedRow } : prev));
+      setLightingBumperSavedToast(true);
+      setTimeout(() => setLightingBumperSavedToast(false), 3000);
+    },
+    [document.rows, onUpdateRows]
+  );
 
   const handleSaveLightingUrlForDetails = async (row: DocumentRow) => {
     if (!lightingUrlInput.trim() || !onUpdateRowImage) return;
@@ -2070,13 +2148,19 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                           <div className="text-xs sm:text-sm font-bold text-white group-hover:text-amber-300 truncate">
                             {row.brand} {row.model}
                           </div>
-                          <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
+                          <div className="text-[11px] text-slate-400 flex items-center flex-wrap gap-2 mt-0.5">
                             {row.factoryCode && row.factoryCode !== '-' && (
                               <span className="text-slate-300 font-medium truncate max-w-[150px]">{row.factoryCode}</span>
                             )}
                             {row.years && row.years !== '-' && (
                               <span className="text-amber-400 font-semibold bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20">
                                 {row.years}
+                              </span>
+                            )}
+                            {row.bumperRemovalRequired && (
+                              <span className="inline-flex items-center gap-1 text-amber-300 font-bold bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/40">
+                                <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" />
+                                <span>Wymagany demontaż zderzaka</span>
                               </span>
                             )}
                           </div>
@@ -2155,6 +2239,7 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                 showBrokerPrices={showBrokerPrices || !readOnly}
                 readOnly={readOnly}
                 onOpenDetails={handleOpenDetails}
+                onToggleBumperRemoval={!readOnly && onUpdateRows ? handleToggleBumperRemoval : undefined}
               />
             ))}
           </div>
@@ -2481,6 +2566,16 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                   {/* Multimedia */}
                   <th className="py-3 px-2 text-center w-28">Multimedia</th>
 
+                  {/* Demontaż zderzaka (tylko Ustawienia) */}
+                  {!readOnly && (
+                    <th
+                      className="py-3 px-2 text-center w-20"
+                      title="Wymagany demontaż zderzaka"
+                    >
+                      Zderzak
+                    </th>
+                  )}
+
                   {/* Karta / Akcje */}
                   <th className="py-3 px-2 text-center w-24">Karta</th>
                 </tr>
@@ -2496,6 +2591,7 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                     onOpenDetails={handleOpenDetails}
                     onOpenImageModal={handleOpenImageModal}
                     onUploadImageClick={!readOnly && onUpdateRowImage ? handleUploadImageClick : undefined}
+                    onToggleBumperRemoval={!readOnly && onUpdateRows ? handleToggleBumperRemoval : undefined}
                   />
                 ))}
               </tbody>
@@ -2782,6 +2878,70 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                     </div>
                   )}
 
+                  {/* Bumper Removal Option (Available strictly in Settings / editable mode) */}
+                  {!readOnly && onUpdateRows && (
+                    <div className="bg-slate-950/80 border border-amber-400/30 rounded-xl p-4 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                          <Wrench className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Opcja serwisowa oświetlenia (Ustawienia)</span>
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                            selectedDetailsRow.bumperRemovalRequired
+                              ? 'bg-amber-400/20 text-amber-300 border-amber-400/40'
+                              : 'bg-slate-900 text-slate-400 border-slate-700'
+                          }`}
+                        >
+                          {selectedDetailsRow.bumperRemovalRequired
+                            ? 'Aktywna w zakładkach Klient i Hurt'
+                            : 'Nieaktywna'}
+                        </span>
+                      </div>
+
+                      <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-amber-400/60 transition-all cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedDetailsRow.bumperRemovalRequired)}
+                          onChange={(e) => handleToggleBumperRemoval(selectedDetailsRow, e.target.checked)}
+                          className="mt-0.5 w-4 h-4 rounded accent-amber-400 cursor-pointer shrink-0"
+                        />
+                        <div className="flex flex-col">
+                          <span className="text-xs sm:text-sm font-bold text-white">
+                            Wymagany demontaż zderzaka
+                          </span>
+                          <span className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                            Zaznacz ptaszek, aby informacja o konieczności demontażu zderzaka pojawiała się w odczytywanych danych tego modelu w zakładkach <strong className="text-slate-200">Klient</strong> oraz <strong className="text-slate-200">Hurt</strong>.
+                          </span>
+                        </div>
+                      </label>
+
+                      {lightingBumperSavedToast && (
+                        <div className="text-xs font-bold text-emerald-400 flex items-center gap-1 pt-0.5 animate-pulse">
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Zapisano ustawienie demontażu zderzaka!</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Service Notice in Klient / Hurt / Settings when bumper removal is required */}
+                  {selectedDetailsRow.bumperRemovalRequired && (
+                    <div className="bg-amber-500/15 border-2 border-amber-400/50 rounded-xl p-3.5 flex items-start gap-3 shadow-md">
+                      <div className="w-9 h-9 rounded-lg bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                        <AlertTriangle className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold text-amber-300">
+                          Wymagany demontaż zderzaka
+                        </div>
+                        <p className="text-xs text-amber-100/80 mt-0.5 leading-relaxed">
+                          Przy realizacji konwersji oświetlenia w tym modelu wymagany jest demontaż zderzaka.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Specification Grid (All Hidden Table Data) */}
                   <div>
                     <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
@@ -2893,6 +3053,16 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                           <span className="text-[11px] text-blue-300 block mb-0.5 font-medium">Cena Broker (Dyn)</span>
                           <span className="text-sm font-extrabold text-blue-400 font-mono">
                             {selectedDetailsRow.priceBrokerDynamic || '-'}
+                          </span>
+                        </div>
+                      )}
+
+                      {selectedDetailsRow.bumperRemovalRequired && (
+                        <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-3">
+                          <span className="text-[11px] text-amber-300 block mb-0.5 font-medium">Demontaż zderzaka</span>
+                          <span className="text-sm font-extrabold text-amber-300 flex items-center gap-1">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>Wymagany</span>
                           </span>
                         </div>
                       )}
@@ -3279,9 +3449,17 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl flex flex-col">
             <div className="p-4 border-b border-slate-800 flex items-center justify-between">
               <div>
-                <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">
-                  {activeImageModal.row.brand}
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">
+                    {activeImageModal.row.brand}
+                  </span>
+                  {activeImageModal.row.bumperRemovalRequired && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300 bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 rounded-md">
+                      <AlertTriangle className="w-3 h-3 text-amber-400" />
+                      <span>Wymagany demontaż zderzaka</span>
+                    </span>
+                  )}
+                </div>
                 <h3 className="font-bold text-base text-white">
                   {activeImageModal.row.model} ({activeImageModal.row.years})
                 </h3>
