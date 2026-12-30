@@ -499,14 +499,14 @@ const PositionGridCardComponent: React.FC<PositionGridCardProps> = ({
               </div>
             )}
 
-            {row.bumperRemovalRequired && (
+            {readOnly && row.bumperRemovalRequired && (
               <div className="mt-2 bg-amber-500/15 border border-amber-500/40 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>Wymagany demontaż zderzaka do konwersji świateł pozycyjnych</span>
               </div>
             )}
 
-            {row.fogLightBumperRemovalRequired && (
+            {readOnly && row.fogLightBumperRemovalRequired && (
               <div className="mt-2 bg-orange-500/15 border border-orange-500/40 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold text-orange-300">
                 <AlertTriangle className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                 <span>Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego</span>
@@ -3209,8 +3209,8 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                     </div>
                   )}
 
-                  {/* Service Notices in Klient / Hurt / Settings when bumper removal is required */}
-                  {selectedDetailsRow.bumperRemovalRequired && (
+                  {/* Service Notices in Klient / Hurt (readOnly) when bumper removal is required */}
+                  {readOnly && selectedDetailsRow.bumperRemovalRequired && (
                     <div className="bg-amber-500/15 border-2 border-amber-400/50 rounded-xl p-3.5 flex items-start gap-3 shadow-md">
                       <div className="w-9 h-9 rounded-lg bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
                         <AlertTriangle className="w-5 h-5" />
@@ -3226,8 +3226,8 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                     </div>
                   )}
 
-                  {selectedDetailsRow.fogLightBumperRemovalRequired && (
-                    <div className="bg-orange-500/15 border-2 border-orange-400/50 rounded-xl p-3.5 flex items-start gap-3 shadow-md">
+                  {readOnly && selectedDetailsRow.fogLightBumperRemovalRequired && (
+                    <div className="bg-orange-500/15 border-2 border-orange-400/50 rounded-xl p-3.5 flex items-center gap-3 shadow-md">
                       <div className="w-9 h-9 rounded-lg bg-orange-400/20 border border-orange-400/40 flex items-center justify-center text-orange-300 shrink-0">
                         <AlertTriangle className="w-5 h-5" />
                       </div>
@@ -3235,9 +3235,6 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                         <div className="text-sm font-extrabold text-orange-300">
                           Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego
                         </div>
-                        <p className="text-xs text-orange-100/80 mt-0.5 leading-relaxed">
-                          Przy realizacji konwersji światła przeciwmgłowego w tym modelu wymagany jest demontaż zderzaka.
-                        </p>
                       </div>
                     </div>
                   )}
@@ -3353,30 +3350,6 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                           <span className="text-[11px] text-blue-300 block mb-0.5 font-medium">Cena Broker (Dyn)</span>
                           <span className="text-sm font-extrabold text-blue-400 font-mono">
                             {selectedDetailsRow.priceBrokerDynamic || '-'}
-                          </span>
-                        </div>
-                      )}
-
-                      {selectedDetailsRow.bumperRemovalRequired && (
-                        <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-3">
-                          <span className="text-[11px] text-amber-300 block mb-0.5 font-medium">
-                            Demontaż zderzaka (światła pozycyjne)
-                          </span>
-                          <span className="text-sm font-extrabold text-amber-300 flex items-center gap-1">
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                            <span>Wymagany</span>
-                          </span>
-                        </div>
-                      )}
-
-                      {selectedDetailsRow.fogLightBumperRemovalRequired && (
-                        <div className="bg-orange-500/10 border border-orange-400/40 rounded-xl p-3">
-                          <span className="text-[11px] text-orange-300 block mb-0.5 font-medium">
-                            Demontaż zderzaka (światło przeciwmgłowe)
-                          </span>
-                          <span className="text-sm font-extrabold text-orange-300 flex items-center gap-1">
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                            <span>Wymagany</span>
                           </span>
                         </div>
                       )}
