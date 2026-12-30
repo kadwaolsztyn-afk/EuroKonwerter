@@ -23,6 +23,8 @@ export interface DocumentRow {
   coding: string;
   lampCount: string;
   bumperRemovalRequired?: boolean;
+  fogLightBumperRemovalRequired?: boolean;
+  isManualPinned?: boolean;
   imageUrl?: string;
   imageAlt?: string;
   customNotes?: string;

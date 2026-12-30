@@ -1,5 +1,6 @@
 import { ImportedDocument, DocumentRow } from '../types';
 import { INITIAL_35_BRANDS_DOCUMENT, CURRENT_DATABASE_VERSION } from '../data/initialCatalog';
+import { mergeManualPinnedModelsIntoDocument } from './manualModels';
 
 const DB_NAME = 'CarLampsCatalogDB';
 const DB_VERSION = 2; // Incremented to migrate older schemas automatically
@@ -51,41 +52,47 @@ function mergeWithInitialCatalog(doc: ImportedDocument): ImportedDocument {
     return {
       ...row,
       bumperRemovalRequired: row.bumperRemovalRequired !== undefined ? row.bumperRemovalRequired : initRow.bumperRemovalRequired,
+      fogLightBumperRemovalRequired:
+        row.fogLightBumperRemovalRequired !== undefined
+          ? row.fogLightBumperRemovalRequired
+          : initRow.fogLightBumperRemovalRequired,
       imageUrl: (initHasRealPhoto && localNeedsPhoto) ? initRow.imageUrl : (row.imageUrl || initRow.imageUrl),
       multimediaImageUrl: (initRow.multimediaImageUrl && localNeedsMmPhoto) ? initRow.multimediaImageUrl : (row.multimediaImageUrl || initRow.multimediaImageUrl),
     };
   });
 
-  return {
+  return mergeManualPinnedModelsIntoDocument({
     ...doc,
     version: CURRENT_DATABASE_VERSION,
     totalRows: updatedRows.length,
     rows: updatedRows,
     images: INITIAL_35_BRANDS_DOCUMENT.images || doc.images || [],
-  };
+  });
 }
 
 /**
  * Completely resets and forces the master 266 models / 35 brands database
  */
 export async function forceResetMasterDatabase(): Promise<ImportedDocument> {
+  const docWithPinned = mergeManualPinnedModelsIntoDocument(INITIAL_35_BRANDS_DOCUMENT);
+
   try {
     const db = await openDB();
     const transaction = db.transaction([STORE_NAME], 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
-    store.put(INITIAL_35_BRANDS_DOCUMENT, DOCUMENT_KEY);
+    store.put(docWithPinned, DOCUMENT_KEY);
   } catch (_) {}
 
   try {
-    const serialized = JSON.stringify(INITIAL_35_BRANDS_DOCUMENT);
+    const serialized = JSON.stringify(docWithPinned);
     localStorage.setItem(MASTER_CACHE_KEY, serialized);
     localStorage.setItem(SNAPSHOT_KEY, serialized);
     localStorage.setItem(VERSION_KEY, CURRENT_DATABASE_VERSION);
     localStorage.setItem('carlamps_last_sync_timestamp', new Date().toISOString());
   } catch (_) {}
 
-  saveMasterCatalogToServer(INITIAL_35_BRANDS_DOCUMENT).catch(() => {});
-  return INITIAL_35_BRANDS_DOCUMENT;
+  saveMasterCatalogToServer(docWithPinned).catch(() => {});
+  return docWithPinned;
 }
 
 /**
@@ -103,7 +110,7 @@ export function getSynchronousInitialDocument(): ImportedDocument {
           }
           parsed.rows = sanitizeDocumentRows(parsed.rows);
           if (!isDocumentOutdated(parsed)) {
-            return parsed;
+            return mergeManualPinnedModelsIntoDocument(parsed);
           }
           return mergeWithInitialCatalog(parsed);
         }
@@ -112,7 +119,7 @@ export function getSynchronousInitialDocument(): ImportedDocument {
   } catch (e) {
     console.warn('Could not read synchronous initial document from localStorage:', e);
   }
-  return INITIAL_35_BRANDS_DOCUMENT;
+  return mergeManualPinnedModelsIntoDocument(INITIAL_35_BRANDS_DOCUMENT);
 }
 
 function openDB(): Promise<IDBDatabase> {
@@ -209,9 +216,10 @@ export async function saveDocumentToStorage(
     return;
   }
 
+  const mergedDoc = mergeManualPinnedModelsIntoDocument(document);
   const docWithVersion: ImportedDocument = {
-    ...document,
-    version: document.version || CURRENT_DATABASE_VERSION,
+    ...mergedDoc,
+    version: mergedDoc.version || CURRENT_DATABASE_VERSION,
   };
 
   // 1. Primary storage: IndexedDB (supports unlimited rows, full base64 images, specs)
@@ -337,6 +345,8 @@ export function exportFullBackupJSON(document: ImportedDocument): void {
         coding: row.coding,
         lampCount: row.lampCount,
         bumperRemovalRequired: Boolean(row.bumperRemovalRequired),
+        fogLightBumperRemovalRequired: Boolean(row.fogLightBumperRemovalRequired),
+        isManualPinned: Boolean(row.isManualPinned),
         imageUrl: row.imageUrl,
         imageAlt: row.imageAlt,
         customNotes: row.customNotes,
@@ -415,7 +425,7 @@ export async function importFullBackupJSON(file: File): Promise<ImportedDocument
           sanitizedRows.map((r) => (r.brand || '').trim()).filter((b) => b && b !== '-')
         );
 
-        const restoredDoc: ImportedDocument = {
+        const restoredDocRaw: ImportedDocument = {
           id: docData.id || `doc_${Date.now()}`,
           name: docData.name || file.name.replace(/\.json$/i, ''),
           fileType: docData.fileType || 'sample',
@@ -430,6 +440,7 @@ export async function importFullBackupJSON(file: File): Promise<ImportedDocument
           customCss: docData.customCss || '',
         };
 
+        const restoredDoc = mergeManualPinnedModelsIntoDocument(restoredDocRaw);
         await saveDocumentToStorage(restoredDoc);
         resolve(restoredDoc);
       } catch (err) {
@@ -635,11 +646,12 @@ export async function loadDocumentFromStorage(): Promise<ImportedDocument | null
   // 2. If valid local document exists, return it IMMEDIATELY so app starts instantly
   if (localDoc && localDoc.rows && localDoc.rows.length >= 460) {
     if (!isDocumentOutdated(localDoc)) {
+      const withPinned = mergeManualPinnedModelsIntoDocument(localDoc);
       // Check server in the background without blocking the UI
       setTimeout(() => {
-        checkAndApplyServerCatalogUpdate(localDoc).catch(() => {});
+        checkAndApplyServerCatalogUpdate(withPinned).catch(() => {});
       }, 500);
-      return localDoc;
+      return withPinned;
     }
     console.log('Migrating local storage from outdated version to unified version:', CURRENT_DATABASE_VERSION);
     const upgraded = mergeWithInitialCatalog(localDoc);
@@ -662,8 +674,9 @@ export async function loadDocumentFromStorage(): Promise<ImportedDocument | null
       if (statusData.exists) {
         const serverDoc = await fetchMasterCatalogFromServer();
         if (serverDoc && serverDoc.rows && serverDoc.rows.length >= 460) {
-          saveDocumentToStorage(serverDoc, { skipServerSync: true }).catch(() => {});
-          return serverDoc;
+          const withPinned = mergeManualPinnedModelsIntoDocument(serverDoc);
+          saveDocumentToStorage(withPinned, { skipServerSync: true }).catch(() => {});
+          return withPinned;
         }
       }
     }
@@ -682,7 +695,7 @@ export async function loadDocumentFromStorage(): Promise<ImportedDocument | null
         }
         parsed.rows = sanitizeDocumentRows(parsed.rows);
         if (!isDocumentOutdated(parsed)) {
-          return parsed;
+          return mergeManualPinnedModelsIntoDocument(parsed);
         }
         if (parsed.rows.length >= 460) {
           const upgraded = mergeWithInitialCatalog(parsed);
@@ -695,12 +708,13 @@ export async function loadDocumentFromStorage(): Promise<ImportedDocument | null
     console.warn('Notice: localStorage read fallback to server/defaults:', err);
   }
 
-  // 5. Default fallback: Save and return the master 266 models catalog
+  // 5. Default fallback: Save and return the master 266 models catalog with any pinned cars
+  const fallbackDoc = mergeManualPinnedModelsIntoDocument(INITIAL_35_BRANDS_DOCUMENT);
   try {
-    await saveDocumentToStorage(INITIAL_35_BRANDS_DOCUMENT);
+    await saveDocumentToStorage(fallbackDoc);
   } catch (_) {}
 
-  return INITIAL_35_BRANDS_DOCUMENT;
+  return fallbackDoc;
 }
 
 /**

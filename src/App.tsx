@@ -26,6 +26,12 @@ import { DesktopBuildInfoModal } from './components/DesktopBuildInfoModal';
 import { AppStartupLoader } from './components/AppStartupLoader';
 import { CheckCircle2, RotateCcw, Sparkles, X, AlertTriangle } from 'lucide-react';
 import { syncSecurityPasswordsFromServer } from './utils/security';
+import {
+  syncManualPinnedModelsFromServer,
+  mergeManualPinnedModelsIntoDocument,
+  syncUpdatedPinnedRowsFromCatalog,
+  computeBrandsCount,
+} from './utils/manualModels';
 
 export default function App() {
   const [mainTab, setMainTab] = useState<MainTab>('client');
@@ -200,8 +206,9 @@ export default function App() {
     }, 4000);
 
     try {
-      // Step 1: Security passwords check (non-blocking)
+      // Step 1: Security passwords & permanently pinned manual models sync (non-blocking)
       syncSecurityPasswordsFromServer().catch(() => {});
+      const pinnedModels = await syncManualPinnedModelsFromServer().catch(() => []);
       if (isDiagnostic) await new Promise((r) => setTimeout(r, 220));
       setStartupProgress(45);
       setStartupStage('Inicjalizacja modułów...');
@@ -209,7 +216,8 @@ export default function App() {
       // Step 2: Load document from storage (local-first, fast)
       const savedDoc = await loadDocumentFromStorage();
       if (savedDoc && savedDoc.rows && savedDoc.rows.length > 0) {
-        setCurrentDocument(savedDoc);
+        const mergedSaved = mergeManualPinnedModelsIntoDocument(savedDoc, pinnedModels.length > 0 ? pinnedModels : undefined);
+        setCurrentDocument(mergedSaved);
         setIsSavedInMemory(true);
       }
       if (isDiagnostic) await new Promise((r) => setTimeout(r, 260));
@@ -224,7 +232,8 @@ export default function App() {
         pullDatabaseFromGitHub(ghCfg)
           .then((pullRes) => {
             if (pullRes.success && pullRes.document) {
-              setCurrentDocument(pullRes.document);
+              const mergedPull = mergeManualPinnedModelsIntoDocument(pullRes.document);
+              setCurrentDocument(mergedPull);
               setIsSavedInMemory(true);
               showNotification('Baza została zaktualizowana');
             }
@@ -348,10 +357,11 @@ export default function App() {
 
   // Helper to update state and save to IndexedDB and server in one step
   const updateAndPersistDocument = useCallback(async (updatedDoc: ImportedDocument) => {
-    setCurrentDocument(updatedDoc);
+    const docWithPinned = mergeManualPinnedModelsIntoDocument(updatedDoc);
+    setCurrentDocument(docWithPinned);
     try {
-      await saveDocumentToStorage(updatedDoc);
-      saveMasterCatalogToServer(updatedDoc).catch(() => {});
+      await saveDocumentToStorage(docWithPinned);
+      saveMasterCatalogToServer(docWithPinned).catch(() => {});
       setIsSavedInMemory(true);
     } catch (err) {
       console.error('Failed to persist document:', err);
@@ -359,25 +369,29 @@ export default function App() {
   }, []);
 
   const handleResetTo35Brands = async () => {
-    await updateAndPersistDocument(INITIAL_35_BRANDS_DOCUMENT);
-    await saveMasterCatalogToServer(INITIAL_35_BRANDS_DOCUMENT);
+    const resetDoc = mergeManualPinnedModelsIntoDocument(INITIAL_35_BRANDS_DOCUMENT);
+    await updateAndPersistDocument(resetDoc);
+    await saveMasterCatalogToServer(resetDoc);
     showNotification('Załadowano kompletną bazę 35 marek samochodowych!');
   };
 
   /**
    * Handles importing a document file.
    * By default ('append'), adds new positions without deleting existing rows.
+   * Permanently pinned manual models are always preserved across both append and replace imports.
    */
   const handleDocumentImported = async (newDoc: ImportedDocument, mode: 'append' | 'replace' = 'append') => {
     if (!currentDocument || mode === 'replace') {
-      await updateAndPersistDocument(newDoc);
-      showNotification(`Zaimportowano pomyślnie ${newDoc.rows.length} pozycji.`);
+      const mergedDoc = mergeManualPinnedModelsIntoDocument(newDoc);
+      await updateAndPersistDocument(mergedDoc);
+      showNotification(`Zaimportowano pomyślnie ${mergedDoc.rows.length} pozycji.`);
     } else {
       // Append / Merge new positions into existing document
       const result = mergeDocuments(currentDocument, newDoc, 'append');
-      await updateAndPersistDocument(result.updatedDocument);
+      const mergedDoc = mergeManualPinnedModelsIntoDocument(result.updatedDocument);
+      await updateAndPersistDocument(mergedDoc);
       showNotification(
-        `Dodano ${result.addedCount} nowych pozycji (zaktualizowano ${result.updatedCount}). Łącznie: ${result.totalCount} pozycji.`
+        `Dodano ${result.addedCount} nowych pozycji (zaktualizowano ${result.updatedCount}). Łącznie: ${mergedDoc.rows.length} pozycji.`
       );
     }
     setZoom(1.0);
@@ -419,10 +433,14 @@ export default function App() {
     // Regenerate HTML for 1:1 view
     const newHtml = generateHtmlFromRows(currentDocument.name, updatedRows);
 
+    syncUpdatedPinnedRowsFromCatalog(updatedRows);
+
     const newDocState: ImportedDocument = {
       ...currentDocument,
       rows: updatedRows,
       images: updatedImages,
+      totalRows: updatedRows.length,
+      brandsCount: computeBrandsCount(updatedRows),
       rawHtml: newHtml,
     };
 
@@ -535,11 +553,15 @@ export default function App() {
     const timeSuffix = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}_${now.getSeconds()}`;
     const newVersion = `2026.03_ALL_v461_SYNC_${timeSuffix}`;
 
+    syncUpdatedPinnedRowsFromCatalog(updatedRows);
+
     const newHtml = generateHtmlFromRows(currentDocument.name, updatedRows);
     const newDocState: ImportedDocument = {
       ...currentDocument,
       version: newVersion,
       rows: updatedRows,
+      totalRows: updatedRows.length,
+      brandsCount: computeBrandsCount(updatedRows),
       rawHtml: newHtml,
     };
 
@@ -548,18 +570,19 @@ export default function App() {
   };
 
   /**
-   * Resets document back to clean default initial sample (461 rows, 35 brands)
+   * Resets document back to clean default initial sample (461 rows, 35 brands) while preserving manually pinned entries
    */
   const handlePerformReset = async () => {
+    const resetDoc = mergeManualPinnedModelsIntoDocument(INITIAL_35_BRANDS_DOCUMENT);
     try {
       await clearDocumentStorage();
-      await updateAndPersistDocument(INITIAL_35_BRANDS_DOCUMENT);
-      await saveMasterCatalogToServer(INITIAL_35_BRANDS_DOCUMENT);
+      await updateAndPersistDocument(resetDoc);
+      await saveMasterCatalogToServer(resetDoc);
       setIsRestoreModalOpen(false);
       showNotification('Pomyślnie przywrócono oryginalną bazę 35 marek 1:1!');
     } catch (err) {
       console.error('Błąd podczas przywracania bazy:', err);
-      setCurrentDocument(INITIAL_35_BRANDS_DOCUMENT);
+      setCurrentDocument(resetDoc);
       setIsRestoreModalOpen(false);
       showNotification('Przywrócono oryginalną bazę 35 marek.');
     }

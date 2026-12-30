@@ -2,6 +2,7 @@ import { ImportedDocument, DocumentRow } from '../types';
 import { saveDocumentToStorage, saveMasterCatalogToServer } from './storage';
 import { parseHtmlDocument } from './htmlParser';
 import { INITIAL_35_BRANDS_DOCUMENT } from '../data/initialCatalog';
+import { mergeManualPinnedModelsIntoDocument } from './manualModels';
 
 export interface GitHubSyncConfig {
   enabled: boolean;
@@ -322,10 +323,11 @@ export async function pullDatabaseFromGitHub(customConfig?: Partial<GitHubSyncCo
     if (response.ok && contentType.includes('application/json')) {
       const data = await response.json();
       if (data && data.success && data.document) {
-        const doc = data.document as ImportedDocument;
+        let doc = data.document as ImportedDocument;
         if (doc.importedAt && typeof doc.importedAt === 'string') {
           doc.importedAt = new Date(doc.importedAt);
         }
+        doc = mergeManualPinnedModelsIntoDocument(doc);
         await saveDocumentToStorage(doc, { skipServerSync: true });
         saveGitHubSyncConfig({
           lastSynced: new Date().toISOString(),
@@ -516,6 +518,8 @@ export async function pullDatabaseFromGitHub(customConfig?: Partial<GitHubSyncCo
         );
       }
     }
+
+    parsedDoc = mergeManualPinnedModelsIntoDocument(parsedDoc);
 
     // Persist immediately in client storage (IndexedDB + localStorage)
     await saveDocumentToStorage(parsedDoc);
@@ -1084,10 +1088,11 @@ export async function pullDatabaseFromUrl(targetUrl: string): Promise<{
     if (res.ok) {
       const data = await res.json();
       if (data && data.success && data.document) {
-        const doc = data.document as ImportedDocument;
+        let doc = data.document as ImportedDocument;
         if (doc.importedAt && typeof doc.importedAt === 'string') {
           doc.importedAt = new Date(doc.importedAt);
         }
+        doc = mergeManualPinnedModelsIntoDocument(doc);
         await saveDocumentToStorage(doc);
         saveGitHubSyncConfig({
           lastSynced: new Date().toISOString(),
@@ -1127,6 +1132,7 @@ export async function pullDatabaseFromUrl(targetUrl: string): Promise<{
       };
     }
     if (docToSave) {
+      docToSave = mergeManualPinnedModelsIntoDocument(docToSave);
       await saveDocumentToStorage(docToSave);
       await syncCatalogToSourceCode(docToSave);
       try {

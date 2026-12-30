@@ -1,6 +1,6 @@
 import { DocumentRow, ImportedDocument } from '../types';
 
-export const CURRENT_DATABASE_VERSION = "2026.03_ALL_v461_PROGRAM_20261230_1101";
+export const CURRENT_DATABASE_VERSION = "2026.03_ALL_v461_SYNC_20261230_123824_321";
 
 export const INITIAL_461_CATALOG_ROWS: DocumentRow[] = [
   {
@@ -20480,6 +20480,30 @@ export const INITIAL_461_CATALOG_ROWS: DocumentRow[] = [
       "",
       ""
     ]
+  },
+  {
+    "id": 462,
+    "lp": "462",
+    "brand": "Chevrolet",
+    "model": "Trax",
+    "factoryCode": "-",
+    "years": "2019",
+    "staticSignal": "-",
+    "priceClientStatic": "-",
+    "basePriceClientStatic": "-",
+    "priceBrokerStatic": "-",
+    "basePriceBrokerStatic": "-",
+    "dynamicSignal": "-",
+    "priceClientDynamic": "-",
+    "basePriceClientDynamic": "-",
+    "priceBrokerDynamic": "-",
+    "basePriceBrokerDynamic": "-",
+    "installation": "Tak",
+    "coding": "Nie",
+    "lampCount": "1",
+    "bumperRemovalRequired": false,
+    "fogLightBumperRemovalRequired": false,
+    "isManualPinned": true
   }
 ];
 
@@ -20488,9 +20512,9 @@ export const INITIAL_COMPREHENSIVE_CATALOG: ImportedDocument = {
   name: "sheet.html",
   fileType: "json",
   sizeFormatted: "320 KB",
-  importedAt: new Date("2026-12-30T10:01:37.077Z"),
+  importedAt: new Date("2026-12-30T12:38:24.321Z"),
   version: CURRENT_DATABASE_VERSION,
-  totalRows: 461,
+  totalRows: 462,
   brandsCount: 33,
   headers: [
     "LP.",

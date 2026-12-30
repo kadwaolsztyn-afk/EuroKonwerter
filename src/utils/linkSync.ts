@@ -1,5 +1,6 @@
 import { ImportedDocument } from '../types';
 import { saveDocumentToStorage, sanitizeDocumentRows } from './storage';
+import { mergeManualPinnedModelsIntoDocument } from './manualModels';
 
 export interface LinkServerStatus {
   connected: boolean;
@@ -205,11 +206,12 @@ export async function pullDatabaseFromLinkServer(): Promise<LinkSyncResult> {
       };
     }
 
-    const doc = data.document as ImportedDocument;
+    let doc = data.document as ImportedDocument;
     if (doc.importedAt && typeof doc.importedAt === 'string') {
       doc.importedAt = new Date(doc.importedAt);
     }
     doc.rows = sanitizeDocumentRows(doc.rows);
+    doc = mergeManualPinnedModelsIntoDocument(doc);
 
     // Save to IndexedDB and LocalStorage
     await saveDocumentToStorage(doc);

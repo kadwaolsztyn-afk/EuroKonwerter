@@ -8,6 +8,7 @@ const DATA_FILE = path.join(process.cwd(), 'data-catalog.json');
 const PUBLIC_DATA_FILE = path.join(process.cwd(), 'public', 'data-catalog.json');
 const SOURCE_CATALOG_FILE = path.join(process.cwd(), 'src', 'data', 'initialCatalog.ts');
 const PRICING_SETTINGS_FILE = path.join(process.cwd(), 'pricing-settings.json');
+const MANUAL_PINNED_FILE = path.join(process.cwd(), 'manual-pinned-models.json');
 const UPLOADS_DIR = path.join(process.cwd(), 'uploads');
 const PUBLIC_UPLOADS_DIR = path.join(process.cwd(), 'public', 'uploads');
 
@@ -52,6 +53,108 @@ function atomicWriteFileSync(targetPath: string, content: string): void {
   fs.renameSync(tmpPath, targetPath);
 }
 
+function getManualModelSignature(row: any): string {
+  return `${String(row?.brand || '').trim()}|||${String(row?.model || '').trim()}|||${String(row?.years || '').trim()}`.toLowerCase();
+}
+
+function readManualPinnedModels(): any[] {
+  try {
+    if (fs.existsSync(MANUAL_PINNED_FILE)) {
+      const raw = fs.readFileSync(MANUAL_PINNED_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((r) => r && typeof r === 'object' && r.brand && r.model)
+          .map((r) => ({ ...r, isManualPinned: true }));
+      }
+    }
+  } catch (_) {}
+  return [];
+}
+
+function writeManualPinnedModels(models: any[]): void {
+  try {
+    const normalized = models.map((m) => ({ ...m, isManualPinned: true }));
+    atomicWriteFileSync(MANUAL_PINNED_FILE, JSON.stringify(normalized, null, 2));
+  } catch (err) {
+    console.warn('Could not write manual-pinned-models.json:', err);
+  }
+}
+
+function mergeManualModelsIntoDoc(document: any): void {
+  if (!document || !Array.isArray(document.rows)) return;
+  const pinnedModels = readManualPinnedModels();
+  if (pinnedModels.length === 0) {
+    const brandSet = new Set(
+      document.rows
+        .map((r: any) => String(r?.brand || '').trim())
+        .filter((b: string) => b && b !== '-' && !/^\d+[\.\)]?$/.test(b))
+    );
+    document.totalRows = document.rows.length;
+    if (brandSet.size > 0) document.brandsCount = brandSet.size;
+    return;
+  }
+
+  const rows = [...document.rows];
+  const sigToIdx = new Map<string, number>();
+  let maxId = 0;
+  const usedIds = new Set<number>();
+
+  rows.forEach((r: any, idx: number) => {
+    if (typeof r?.id === 'number') {
+      if (r.id > maxId) maxId = r.id;
+      usedIds.add(r.id);
+    }
+    const sig = getManualModelSignature(r);
+    if (!sigToIdx.has(sig)) sigToIdx.set(sig, idx);
+  });
+
+  for (const pinned of pinnedModels) {
+    const sig = getManualModelSignature(pinned);
+    const existingIdx = sigToIdx.get(sig);
+    if (existingIdx !== undefined) {
+      const existing = rows[existingIdx];
+      rows[existingIdx] = {
+        ...pinned,
+        ...existing,
+        bumperRemovalRequired: existing.bumperRemovalRequired ?? pinned.bumperRemovalRequired,
+        fogLightBumperRemovalRequired: existing.fogLightBumperRemovalRequired ?? pinned.fogLightBumperRemovalRequired,
+        imageUrl: existing.imageUrl || pinned.imageUrl,
+        multimediaVersion: existing.multimediaVersion || pinned.multimediaVersion,
+        multimediaPriceClient: existing.multimediaPriceClient || pinned.multimediaPriceClient,
+        multimediaPriceBroker: existing.multimediaPriceBroker || pinned.multimediaPriceBroker,
+        multimediaImageUrl: existing.multimediaImageUrl || pinned.multimediaImageUrl,
+        multimediaNotes: existing.multimediaNotes || pinned.multimediaNotes,
+        multimediaItems:
+          Array.isArray(existing.multimediaItems) && existing.multimediaItems.length > 0
+            ? existing.multimediaItems
+            : pinned.multimediaItems,
+        isManualPinned: true,
+      };
+    } else {
+      let nextId = typeof pinned.id === 'number' && pinned.id > 0 && !usedIds.has(pinned.id) ? pinned.id : ++maxId;
+      while (usedIds.has(nextId)) nextId = ++maxId;
+      usedIds.add(nextId);
+      rows.push({
+        ...pinned,
+        id: nextId,
+        lp: String(rows.length + 1),
+        isManualPinned: true,
+      });
+      sigToIdx.set(sig, rows.length - 1);
+    }
+  }
+
+  const brandSet = new Set(
+    rows
+      .map((r: any) => String(r?.brand || '').trim())
+      .filter((b: string) => b && b !== '-' && !/^\d+[\.\)]?$/.test(b))
+  );
+  document.rows = rows;
+  document.totalRows = rows.length;
+  if (brandSet.size > 0) document.brandsCount = brandSet.size;
+}
+
 /**
  * Synchronizes the catalog JSON document across all repository and runtime locations:
  * 1. root data-catalog.json (runtime & portable engine)
@@ -60,6 +163,7 @@ function atomicWriteFileSync(targetPath: string, content: string): void {
  */
 function syncDocumentEverywhere(document: any) {
   try {
+    mergeManualModelsIntoDoc(document);
     const now = new Date();
     if (fs.existsSync(DATA_FILE)) {
       try {
@@ -276,6 +380,103 @@ async function startServer() {
     }
   });
 
+  // GET permanently pinned manual vehicle models
+  app.get('/api/manual-models', (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      const models = readManualPinnedModels();
+      return res.json({ success: true, models });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST add/update a permanently pinned manual vehicle model
+  app.post('/api/manual-models', (req, res) => {
+    try {
+      const incoming = req.body?.model;
+      if (!incoming || typeof incoming !== 'object') {
+        return res.status(400).json({ success: false, error: 'Nieprawidłowe dane modelu.' });
+      }
+      const brand = String(incoming.brand || '').trim();
+      const model = String(incoming.model || '').trim();
+      const years = String(incoming.years || '').trim() || '-';
+      if (!brand || !model) {
+        return res.status(400).json({ success: false, error: 'Marka i model są wymagane.' });
+      }
+
+      const cleanRow = {
+        ...incoming,
+        brand,
+        model,
+        years,
+        factoryCode: String(incoming.factoryCode || '').trim() || '-',
+        bumperRemovalRequired: Boolean(incoming.bumperRemovalRequired),
+        fogLightBumperRemovalRequired: Boolean(incoming.fogLightBumperRemovalRequired),
+        isManualPinned: true,
+      };
+
+      const models = readManualPinnedModels();
+      const sig = getManualModelSignature(cleanRow);
+      const existingIdx = models.findIndex((m) => getManualModelSignature(m) === sig);
+      if (existingIdx >= 0) {
+        models[existingIdx] = { ...models[existingIdx], ...cleanRow, isManualPinned: true };
+      } else {
+        models.push(cleanRow);
+      }
+      writeManualPinnedModels(models);
+
+      // Immediately sync into DATA_FILE / public/data-catalog.json / initialCatalog.ts if DATA_FILE exists
+      if (fs.existsSync(DATA_FILE)) {
+        try {
+          const doc = JSON.parse(fs.readFileSync(DATA_FILE, 'utf-8'));
+          if (doc && Array.isArray(doc.rows)) {
+            const idxInDoc = doc.rows.findIndex((r: any) => getManualModelSignature(r) === sig);
+            if (idxInDoc >= 0) {
+              doc.rows[idxInDoc] = { ...doc.rows[idxInDoc], ...cleanRow, isManualPinned: true };
+            }
+            doc.version = undefined; // force fresh sync version when manual pinned model is added/edited
+            syncDocumentEverywhere(doc);
+          }
+        } catch (_) {}
+      }
+
+      return res.json({ success: true, models });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // DELETE explicitly removes a manually pinned vehicle model
+  app.delete('/api/manual-models', (req, res) => {
+    try {
+      const sig =
+        typeof req.body?.signature === 'string' && req.body.signature.trim()
+          ? req.body.signature.trim().toLowerCase()
+          : getManualModelSignature(req.body || {});
+      if (!sig) {
+        return res.status(400).json({ success: false, error: 'Brak identyfikatora modelu.' });
+      }
+      const models = readManualPinnedModels().filter((m) => getManualModelSignature(m) !== sig);
+      writeManualPinnedModels(models);
+
+      if (fs.existsSync(DATA_FILE)) {
+        try {
+          const doc = JSON.parse(fs.readFileSync(DATA_FILE, 'utf-8'));
+          if (doc && Array.isArray(doc.rows)) {
+            doc.rows = doc.rows.filter((r: any) => !(r?.isManualPinned && getManualModelSignature(r) === sig));
+            doc.version = undefined;
+            syncDocumentEverywhere(doc);
+          }
+        } catch (_) {}
+      }
+
+      return res.json({ success: true, models });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // Fast metadata/status endpoint for instant device-to-device sync checking (no heavy JSON transfer)
   app.get('/api/export/project-zip', (req, res) => {
     try {
@@ -331,6 +532,7 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
         const raw = fs.readFileSync(DATA_FILE, 'utf-8');
         try {
           const document = JSON.parse(raw);
+          mergeManualModelsIntoDoc(document);
           return res.json({
             success: true,
             exists: true,
@@ -1496,23 +1698,40 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
         });
       }
 
-      // Preserve local bumperRemovalRequired flags if remote catalog has not explicitly set them
+      // Preserve local bumper removal flags if remote catalog has not explicitly set them
       if (fs.existsSync(DATA_FILE)) {
         try {
           const existingRaw = fs.readFileSync(DATA_FILE, 'utf-8');
           const existingDoc = JSON.parse(existingRaw);
           if (existingDoc && Array.isArray(existingDoc.rows)) {
             const localBumperById = new Map<number, boolean>();
+            const localFogBumperById = new Map<number, boolean>();
             for (const er of existingDoc.rows) {
-              if (er && typeof er.id === 'number' && typeof er.bumperRemovalRequired === 'boolean') {
-                localBumperById.set(er.id, er.bumperRemovalRequired);
+              if (er && typeof er.id === 'number') {
+                if (typeof er.bumperRemovalRequired === 'boolean') {
+                  localBumperById.set(er.id, er.bumperRemovalRequired);
+                }
+                if (typeof er.fogLightBumperRemovalRequired === 'boolean') {
+                  localFogBumperById.set(er.id, er.fogLightBumperRemovalRequired);
+                }
               }
             }
-            documentToSave.rows = documentToSave.rows.map((r: any) =>
-              r && r.bumperRemovalRequired === undefined && localBumperById.has(r.id)
-                ? { ...r, bumperRemovalRequired: localBumperById.get(r.id) }
-                : r
-            );
+            documentToSave.rows = documentToSave.rows.map((r: any) => {
+              if (!r) return r;
+              const nextBumper =
+                r.bumperRemovalRequired === undefined && localBumperById.has(r.id)
+                  ? localBumperById.get(r.id)
+                  : r.bumperRemovalRequired;
+              const nextFog =
+                r.fogLightBumperRemovalRequired === undefined && localFogBumperById.has(r.id)
+                  ? localFogBumperById.get(r.id)
+                  : r.fogLightBumperRemovalRequired;
+              return {
+                ...r,
+                ...(nextBumper !== undefined ? { bumperRemovalRequired: nextBumper } : {}),
+                ...(nextFog !== undefined ? { fogLightBumperRemovalRequired: nextFog } : {}),
+              };
+            });
           }
         } catch (_) {}
       }
@@ -1709,6 +1928,12 @@ async function pushViaGitHubRestApiOnServer(
       filesToPush.push({
         path: 'github-sync-config.json',
         contentBase64: fs.readFileSync(GITHUB_CONFIG_FILE).toString('base64'),
+      });
+    }
+    if (fs.existsSync(MANUAL_PINNED_FILE)) {
+      filesToPush.push({
+        path: 'manual-pinned-models.json',
+        contentBase64: fs.readFileSync(MANUAL_PINNED_FILE).toString('base64'),
       });
     }
 
@@ -1999,6 +2224,7 @@ async function pushViaGitHubRestApiOnServer(
             'public/data-catalog.json',
             'src/data/initialCatalog.ts',
             'github-sync-config.json',
+            'manual-pinned-models.json',
           ];
           if (fs.existsSync(path.join(process.cwd(), '.gitignore'))) filesToStage.push('.gitignore');
           if (fs.existsSync(path.join(process.cwd(), 'public', 'uploads'))) filesToStage.push('public/uploads');

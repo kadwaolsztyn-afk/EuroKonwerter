@@ -21,7 +21,8 @@ export async function exportToExcel(doc: ImportedDocument) {
     { header: 'Instalacja', key: 'installation', width: 12 },
     { header: 'Kodowanie', key: 'coding', width: 12 },
     { header: 'Ilość lamp', key: 'lampCount', width: 12 },
-    { header: 'Demontaż zderzaka', key: 'bumperRemovalRequired', width: 20 },
+    { header: 'Demontaż zderzaka (Pozycyjne)', key: 'bumperRemovalRequired', width: 28 },
+    { header: 'Demontaż zderzaka (Przeciwmgłowe)', key: 'fogLightBumperRemovalRequired', width: 30 },
   ];
 
   // Style header row
@@ -50,6 +51,7 @@ export async function exportToExcel(doc: ImportedDocument) {
       coding: row.coding,
       lampCount: row.lampCount,
       bumperRemovalRequired: row.bumperRemovalRequired ? 'Wymagany' : 'Nie',
+      fogLightBumperRemovalRequired: row.fogLightBumperRemovalRequired ? 'Wymagany' : 'Nie',
     });
   });
 

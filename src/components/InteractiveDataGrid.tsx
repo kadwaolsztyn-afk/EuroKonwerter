@@ -42,6 +42,7 @@ import { PriceModifierPanel } from './PriceModifierPanel';
 import { uploadImageToProgramFolder } from '../utils/imageUpload';
 import { filterCatalogRows, normalizeForSearch, toCompactSearch, matchesModelFilter } from '../utils/searchEngine';
 import { normalizeMultimediaItems, syncMultimediaFields, createNewMultimediaItem } from '../utils/multimediaUtils';
+import { upsertManualPinnedModel, removeManualPinnedModel, getManualModelSignature } from '../utils/manualModels';
 
 export type SortColumnKey =
   | 'lp'
@@ -312,6 +313,7 @@ interface PositionGridCardProps {
   readOnly?: boolean;
   onOpenDetails: (row: DocumentRow, initialTab?: 'lighting' | 'multimedia' | string) => void;
   onToggleBumperRemoval?: (row: DocumentRow, checked: boolean) => void;
+  onToggleFogLightBumperRemoval?: (row: DocumentRow, checked: boolean) => void;
 }
 
 const PositionGridCardComponent: React.FC<PositionGridCardProps> = ({
@@ -320,6 +322,7 @@ const PositionGridCardComponent: React.FC<PositionGridCardProps> = ({
   readOnly = false,
   onOpenDetails,
   onToggleBumperRemoval,
+  onToggleFogLightBumperRemoval,
 }) => {
   const [activeCardTab, setActiveCardTab] = useState<'lighting' | 'multimedia'>('lighting');
 
@@ -499,7 +502,14 @@ const PositionGridCardComponent: React.FC<PositionGridCardProps> = ({
             {row.bumperRemovalRequired && (
               <div className="mt-2 bg-amber-500/15 border border-amber-500/40 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>Wymagany demontaż zderzaka</span>
+                <span>Wymagany demontaż zderzaka do konwersji świateł pozycyjnych</span>
+              </div>
+            )}
+
+            {row.fogLightBumperRemovalRequired && (
+              <div className="mt-2 bg-orange-500/15 border border-orange-500/40 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold text-orange-300">
+                <AlertTriangle className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                <span>Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego</span>
               </div>
             )}
 
@@ -514,8 +524,25 @@ const PositionGridCardComponent: React.FC<PositionGridCardProps> = ({
                   onChange={(e) => onToggleBumperRemoval(row, e.target.checked)}
                   className="w-3.5 h-3.5 rounded accent-amber-400 cursor-pointer shrink-0"
                 />
-                <span className="text-[11px] font-semibold text-slate-200">
-                  Wymagany demontaż zderzaka
+                <span className="text-[11px] font-semibold text-slate-200 leading-snug">
+                  Wymagany demontaż zderzaka do konwersji świateł pozycyjnych
+                </span>
+              </label>
+            )}
+
+            {!readOnly && onToggleFogLightBumperRemoval && (
+              <label
+                onClick={(e) => e.stopPropagation()}
+                className="mt-1.5 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-orange-400/50 cursor-pointer select-none transition-colors"
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(row.fogLightBumperRemovalRequired)}
+                  onChange={(e) => onToggleFogLightBumperRemoval(row, e.target.checked)}
+                  className="w-3.5 h-3.5 rounded accent-orange-400 cursor-pointer shrink-0"
+                />
+                <span className="text-[11px] font-semibold text-slate-200 leading-snug">
+                  Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego
                 </span>
               </label>
             )}
@@ -618,6 +645,7 @@ interface DataGridTableRowProps {
   onOpenImageModal: (row: DocumentRow) => void;
   onUploadImageClick?: (row: DocumentRow) => void;
   onToggleBumperRemoval?: (row: DocumentRow, checked: boolean) => void;
+  onToggleFogLightBumperRemoval?: (row: DocumentRow, checked: boolean) => void;
 }
 
 const DataGridTableRow = React.memo<DataGridTableRowProps>(({
@@ -629,6 +657,7 @@ const DataGridTableRow = React.memo<DataGridTableRowProps>(({
   onOpenImageModal,
   onUploadImageClick,
   onToggleBumperRemoval,
+  onToggleFogLightBumperRemoval,
 }) => {
   return (
     <tr className="hover:bg-slate-800/60 transition-colors group text-slate-200">
@@ -644,11 +673,27 @@ const DataGridTableRow = React.memo<DataGridTableRowProps>(({
 
       {/* Model */}
       <td className="py-2.5 px-3 font-semibold text-white whitespace-nowrap">
-        <div>{row.model}</div>
+        <div className="flex items-center gap-1.5">
+          <span>{row.model}</span>
+          {!readOnly && row.isManualPinned && (
+            <span
+              className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+              title="Pojazd dodany ręcznie i przypięty na stałe do aplikacji"
+            >
+              Przypięte
+            </span>
+          )}
+        </div>
         {readOnly && row.bumperRemovalRequired && (
-          <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded">
+          <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded whitespace-normal max-w-[260px]">
             <AlertTriangle className="w-2.5 h-2.5 text-amber-400 shrink-0" />
-            <span>Wymagany demontaż zderzaka</span>
+            <span>Wymagany demontaż zderzaka do konwersji świateł pozycyjnych</span>
+          </div>
+        )}
+        {readOnly && row.fogLightBumperRemovalRequired && (
+          <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-orange-300 bg-orange-500/15 border border-orange-500/30 px-1.5 py-0.5 rounded whitespace-normal max-w-[260px]">
+            <AlertTriangle className="w-2.5 h-2.5 text-orange-400 shrink-0" />
+            <span>Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego</span>
           </div>
         )}
       </td>
@@ -809,21 +854,37 @@ const DataGridTableRow = React.memo<DataGridTableRowProps>(({
         </button>
       </td>
 
-      {/* Demontaż zderzaka (tylko w Ustawieniach) */}
+      {/* Demontaż zderzaka (tylko w Ustawieniach): Pozycyjne + Przeciwmgłowe */}
       {!readOnly && (
         <td className="py-2.5 px-2 text-center">
-          <label
-            className="inline-flex items-center justify-center p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer"
-            title="Wymagany demontaż zderzaka"
-          >
-            <input
-              type="checkbox"
-              checked={Boolean(row.bumperRemovalRequired)}
-              onChange={(e) => onToggleBumperRemoval?.(row, e.target.checked)}
-              className="w-4 h-4 rounded accent-amber-400 cursor-pointer"
-              aria-label={`Wymagany demontaż zderzaka - ${row.brand} ${row.model}`}
-            />
-          </label>
+          <div className="inline-flex items-center justify-center gap-2">
+            <label
+              className="inline-flex flex-col items-center justify-center p-1 rounded-lg hover:bg-slate-800 cursor-pointer"
+              title="Wymagany demontaż zderzaka do konwersji świateł pozycyjnych"
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(row.bumperRemovalRequired)}
+                onChange={(e) => onToggleBumperRemoval?.(row, e.target.checked)}
+                className="w-3.5 h-3.5 rounded accent-amber-400 cursor-pointer"
+                aria-label={`Wymagany demontaż zderzaka do konwersji świateł pozycyjnych - ${row.brand} ${row.model}`}
+              />
+              <span className="text-[9px] text-amber-300/90 font-bold mt-0.5">Poz.</span>
+            </label>
+            <label
+              className="inline-flex flex-col items-center justify-center p-1 rounded-lg hover:bg-slate-800 cursor-pointer"
+              title="Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego"
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(row.fogLightBumperRemovalRequired)}
+                onChange={(e) => onToggleFogLightBumperRemoval?.(row, e.target.checked)}
+                className="w-3.5 h-3.5 rounded accent-orange-400 cursor-pointer"
+                aria-label={`Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego - ${row.brand} ${row.model}`}
+              />
+              <span className="text-[9px] text-orange-300/90 font-bold mt-0.5">P.mgł.</span>
+            </label>
+          </div>
         </td>
       )}
 
@@ -1235,6 +1296,139 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
   const [lightingSavedToast, setLightingSavedToast] = useState(false);
   const [lightingBumperSavedToast, setLightingBumperSavedToast] = useState(false);
 
+  // Manual car entry modal state (available strictly in password-protected Settings mode)
+  const [isAddManualCarModalOpen, setIsAddManualCarModalOpen] = useState(false);
+  const [manualBrand, setManualBrand] = useState('');
+  const [manualModel, setManualModel] = useState('');
+  const [manualYears, setManualYears] = useState('');
+  const [manualFactoryCode, setManualFactoryCode] = useState('');
+  const [manualStaticSignal, setManualStaticSignal] = useState('-');
+  const [manualPriceClientStatic, setManualPriceClientStatic] = useState('-');
+  const [manualPriceBrokerStatic, setManualPriceBrokerStatic] = useState('-');
+  const [manualDynamicSignal, setManualDynamicSignal] = useState('-');
+  const [manualPriceClientDynamic, setManualPriceClientDynamic] = useState('-');
+  const [manualPriceBrokerDynamic, setManualPriceBrokerDynamic] = useState('-');
+  const [manualInstallation, setManualInstallation] = useState('Tak');
+  const [manualCoding, setManualCoding] = useState('Tak');
+  const [manualLampCount, setManualLampCount] = useState('2');
+  const [manualBumperPosition, setManualBumperPosition] = useState(false);
+  const [manualBumperFog, setManualBumperFog] = useState(false);
+  const [manualFormError, setManualFormError] = useState<string | null>(null);
+  const [isSavingManualCar, setIsSavingManualCar] = useState(false);
+
+  const handleOpenAddManualCarModal = useCallback(() => {
+    setOpenDropdown(null);
+    setManualBrand(selectedBrand !== 'all' ? selectedBrand : '');
+    setManualModel('');
+    setManualYears('');
+    setManualFactoryCode('');
+    setManualStaticSignal('-');
+    setManualPriceClientStatic('-');
+    setManualPriceBrokerStatic('-');
+    setManualDynamicSignal('-');
+    setManualPriceClientDynamic('-');
+    setManualPriceBrokerDynamic('-');
+    setManualInstallation('Tak');
+    setManualCoding('Tak');
+    setManualLampCount('2');
+    setManualBumperPosition(false);
+    setManualBumperFog(false);
+    setManualFormError(null);
+    setIsAddManualCarModalOpen(true);
+  }, [selectedBrand]);
+
+  const handleSaveManualCar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const brandClean = manualBrand.trim();
+    const modelClean = manualModel.trim();
+    const yearsClean = manualYears.trim();
+
+    if (!brandClean) {
+      setManualFormError('Podaj nazwę marki pojazdu.');
+      return;
+    }
+    if (!modelClean) {
+      setManualFormError('Podaj nazwę modelu pojazdu.');
+      return;
+    }
+    if (!yearsClean) {
+      setManualFormError('Podaj rocznik lub przedział lat (np. 2020-2024).');
+      return;
+    }
+
+    setIsSavingManualCar(true);
+    setManualFormError(null);
+
+    try {
+      const maxId = document.rows.reduce((acc, r) => (typeof r.id === 'number' && r.id > acc ? r.id : acc), 0);
+      const newRow: DocumentRow = {
+        id: maxId + 1,
+        lp: String(document.rows.length + 1),
+        brand: brandClean,
+        model: modelClean,
+        factoryCode: manualFactoryCode.trim() || '-',
+        years: yearsClean,
+        staticSignal: manualStaticSignal.trim() || '-',
+        priceClientStatic: manualPriceClientStatic.trim() || '-',
+        basePriceClientStatic: manualPriceClientStatic.trim() || '-',
+        priceBrokerStatic: manualPriceBrokerStatic.trim() || '-',
+        basePriceBrokerStatic: manualPriceBrokerStatic.trim() || '-',
+        dynamicSignal: manualDynamicSignal.trim() || '-',
+        priceClientDynamic: manualPriceClientDynamic.trim() || '-',
+        basePriceClientDynamic: manualPriceClientDynamic.trim() || '-',
+        priceBrokerDynamic: manualPriceBrokerDynamic.trim() || '-',
+        basePriceBrokerDynamic: manualPriceBrokerDynamic.trim() || '-',
+        installation: manualInstallation.trim() || 'Tak',
+        coding: manualCoding.trim() || 'Tak',
+        lampCount: manualLampCount.trim() || '2',
+        bumperRemovalRequired: manualBumperPosition,
+        fogLightBumperRemovalRequired: manualBumperFog,
+        isManualPinned: true,
+      };
+
+      const sig = getManualModelSignature(newRow);
+      const existingIdx = document.rows.findIndex((r) => getManualModelSignature(r) === sig);
+      let updatedRows: DocumentRow[];
+      if (existingIdx >= 0) {
+        const existingRow = document.rows[existingIdx];
+        const mergedRow: DocumentRow = { ...existingRow, ...newRow, id: existingRow.id, lp: existingRow.lp, isManualPinned: true };
+        updatedRows = document.rows.map((r, idx) => (idx === existingIdx ? mergedRow : r));
+        await upsertManualPinnedModel(mergedRow);
+      } else {
+        updatedRows = [...document.rows, newRow];
+        await upsertManualPinnedModel(newRow);
+      }
+
+      if (onUpdateRows) {
+        onUpdateRows(
+          updatedRows,
+          `Dodano pojazd ${brandClean} ${modelClean} (${yearsClean}) i przypięto na stałe do aplikacji!`
+        );
+      }
+
+      setSelectedBrand(brandClean);
+      setSelectedModel(modelClean);
+      setSelectedYear(yearsClean);
+      setHasSearched(true);
+      setIsAddManualCarModalOpen(false);
+    } catch (err: any) {
+      setManualFormError(err?.message || 'Nie udało się zapisać pojazdu.');
+    } finally {
+      setIsSavingManualCar(false);
+    }
+  };
+
+  const handleRemoveManualPinnedCar = async (row: DocumentRow) => {
+    await removeManualPinnedModel(row);
+    if (onUpdateRows) {
+      const updatedRows = document.rows.filter((r) => r.id !== row.id);
+      onUpdateRows(updatedRows, `Usunięto przypięty pojazd ${row.brand} ${row.model} (${row.years}).`);
+    }
+    if (selectedDetailsRow && selectedDetailsRow.id === row.id) {
+      setSelectedDetailsRow(null);
+    }
+  };
+
   const handleToggleBumperRemoval = useCallback(
     (row: DocumentRow, checked: boolean) => {
       const updatedRow: DocumentRow = {
@@ -1246,8 +1440,31 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
         onUpdateRows(
           updatedRows,
           checked
-            ? `Zaznaczono „Wymagany demontaż zderzaka” (${row.brand} ${row.model}).`
-            : `Odznaczono „Wymagany demontaż zderzaka” (${row.brand} ${row.model}).`
+            ? `Zaznaczono „Wymagany demontaż zderzaka do konwersji świateł pozycyjnych” (${row.brand} ${row.model}).`
+            : `Odznaczono „Wymagany demontaż zderzaka do konwersji świateł pozycyjnych” (${row.brand} ${row.model}).`
+        );
+      }
+      setSelectedDetailsRow((prev) => (prev && prev.id === row.id ? updatedRow : prev));
+      setActiveImageModal((prev) => (prev && prev.row.id === row.id ? { row: updatedRow } : prev));
+      setLightingBumperSavedToast(true);
+      setTimeout(() => setLightingBumperSavedToast(false), 3000);
+    },
+    [document.rows, onUpdateRows]
+  );
+
+  const handleToggleFogLightBumperRemoval = useCallback(
+    (row: DocumentRow, checked: boolean) => {
+      const updatedRow: DocumentRow = {
+        ...row,
+        fogLightBumperRemovalRequired: checked,
+      };
+      if (onUpdateRows) {
+        const updatedRows = document.rows.map((r) => (r.id === row.id ? updatedRow : r));
+        onUpdateRows(
+          updatedRows,
+          checked
+            ? `Zaznaczono „Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego” (${row.brand} ${row.model}).`
+            : `Odznaczono „Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego” (${row.brand} ${row.model}).`
         );
       }
       setSelectedDetailsRow((prev) => (prev && prev.id === row.id ? updatedRow : prev));
@@ -1450,20 +1667,33 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {/* 1. Marka */}
           <div className="flex flex-col gap-1.5 relative">
-            <label className="text-xs font-bold text-slate-300 flex items-center justify-between">
+            <label className="text-xs font-bold text-slate-300 flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5">
                 <Car className="w-3.5 h-3.5 text-amber-400" />
                 <span>Marka</span>
               </span>
-              {selectedBrand !== 'all' && (
-                <button
-                  type="button"
-                  onClick={() => handleBrandChange('all')}
-                  className="text-[11px] text-amber-400 hover:underline font-normal cursor-pointer"
-                >
-                  Wszystkie
-                </button>
-              )}
+              <span className="flex items-center gap-2">
+                {selectedBrand !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => handleBrandChange('all')}
+                    className="text-[11px] text-amber-400 hover:underline font-normal cursor-pointer"
+                  >
+                    Wszystkie
+                  </button>
+                )}
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={handleOpenAddManualCarModal}
+                    className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold shadow-sm transition-all cursor-pointer"
+                    title="Dodaj markę, model i rocznik ręcznie (przypięte na stałe)"
+                    aria-label="Dodaj markę, model i rocznik ręcznie"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
+                  </button>
+                )}
+              </span>
             </label>
             <div className="relative">
               <button
@@ -1493,6 +1723,19 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
               {/* Rozwinięta lista Marka */}
               {openDropdown === 'brand' && (
                 <div className="absolute top-full left-0 right-0 mt-2 bg-slate-900/98 backdrop-blur-xl border-2 border-amber-400/60 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col max-h-72 animate-in fade-in zoom-in-95 duration-150">
+                  {!readOnly && (
+                    <div className="p-2 border-b border-slate-800 bg-amber-500/10">
+                      <button
+                        type="button"
+                        onClick={handleOpenAddManualCarModal}
+                        className="w-full px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4 stroke-[2.75]" />
+                        <span>Dodaj markę / model / rocznik na stałe</span>
+                      </button>
+                    </div>
+                  )}
+
                   {allBrands.length > 6 && (
                     <div className="p-2 border-b border-slate-800 bg-slate-950/80">
                       <div className="relative">
@@ -2160,7 +2403,13 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                             {row.bumperRemovalRequired && (
                               <span className="inline-flex items-center gap-1 text-amber-300 font-bold bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/40">
                                 <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" />
-                                <span>Wymagany demontaż zderzaka</span>
+                                <span>Wymagany demontaż zderzaka do konwersji świateł pozycyjnych</span>
+                              </span>
+                            )}
+                            {row.fogLightBumperRemovalRequired && (
+                              <span className="inline-flex items-center gap-1 text-orange-300 font-bold bg-orange-500/15 px-1.5 py-0.5 rounded border border-orange-500/40">
+                                <AlertTriangle className="w-3 h-3 text-orange-400 shrink-0" />
+                                <span>Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego</span>
                               </span>
                             )}
                           </div>
@@ -2240,6 +2489,7 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                 readOnly={readOnly}
                 onOpenDetails={handleOpenDetails}
                 onToggleBumperRemoval={!readOnly && onUpdateRows ? handleToggleBumperRemoval : undefined}
+                onToggleFogLightBumperRemoval={!readOnly && onUpdateRows ? handleToggleFogLightBumperRemoval : undefined}
               />
             ))}
           </div>
@@ -2569,8 +2819,8 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                   {/* Demontaż zderzaka (tylko Ustawienia) */}
                   {!readOnly && (
                     <th
-                      className="py-3 px-2 text-center w-20"
-                      title="Wymagany demontaż zderzaka"
+                      className="py-3 px-2 text-center w-28"
+                      title="Wymagany demontaż zderzaka: światła pozycyjne / światło przeciwmgłowe"
                     >
                       Zderzak
                     </th>
@@ -2592,6 +2842,7 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                     onOpenImageModal={handleOpenImageModal}
                     onUploadImageClick={!readOnly && onUpdateRowImage ? handleUploadImageClick : undefined}
                     onToggleBumperRemoval={!readOnly && onUpdateRows ? handleToggleBumperRemoval : undefined}
+                    onToggleFogLightBumperRemoval={!readOnly && onUpdateRows ? handleToggleFogLightBumperRemoval : undefined}
                   />
                 ))}
               </tbody>
@@ -2878,22 +3129,22 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                     </div>
                   )}
 
-                  {/* Bumper Removal Option (Available strictly in Settings / editable mode) */}
+                  {/* Bumper Removal Options (Available strictly in Settings / editable mode) */}
                   {!readOnly && onUpdateRows && (
                     <div className="bg-slate-950/80 border border-amber-400/30 rounded-xl p-4 space-y-2.5">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
                           <Wrench className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Opcja serwisowa oświetlenia (Ustawienia)</span>
+                          <span>Opcje serwisowe oświetlenia (Ustawienia)</span>
                         </span>
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                            selectedDetailsRow.bumperRemovalRequired
+                            selectedDetailsRow.bumperRemovalRequired || selectedDetailsRow.fogLightBumperRemovalRequired
                               ? 'bg-amber-400/20 text-amber-300 border-amber-400/40'
                               : 'bg-slate-900 text-slate-400 border-slate-700'
                           }`}
                         >
-                          {selectedDetailsRow.bumperRemovalRequired
+                          {selectedDetailsRow.bumperRemovalRequired || selectedDetailsRow.fogLightBumperRemovalRequired
                             ? 'Aktywna w zakładkach Klient i Hurt'
                             : 'Nieaktywna'}
                         </span>
@@ -2908,13 +3159,46 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                         />
                         <div className="flex flex-col">
                           <span className="text-xs sm:text-sm font-bold text-white">
-                            Wymagany demontaż zderzaka
+                            Wymagany demontaż zderzaka do konwersji świateł pozycyjnych
                           </span>
                           <span className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                            Zaznacz ptaszek, aby informacja o konieczności demontażu zderzaka pojawiała się w odczytywanych danych tego modelu w zakładkach <strong className="text-slate-200">Klient</strong> oraz <strong className="text-slate-200">Hurt</strong>.
+                            Zaznacz ptaszek, aby informacja pojawiała się w odczytywanych danych tego modelu w zakładkach <strong className="text-slate-200">Klient</strong> oraz <strong className="text-slate-200">Hurt</strong>.
                           </span>
                         </div>
                       </label>
+
+                      <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-orange-400/60 transition-all cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedDetailsRow.fogLightBumperRemovalRequired)}
+                          onChange={(e) => handleToggleFogLightBumperRemoval(selectedDetailsRow, e.target.checked)}
+                          className="mt-0.5 w-4 h-4 rounded accent-orange-400 cursor-pointer shrink-0"
+                        />
+                        <div className="flex flex-col">
+                          <span className="text-xs sm:text-sm font-bold text-white">
+                            Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego
+                          </span>
+                          <span className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                            Zaznacz ptaszek, aby informacja pojawiała się w odczytywanych danych tego modelu w zakładkach <strong className="text-slate-200">Klient</strong> oraz <strong className="text-slate-200">Hurt</strong>.
+                          </span>
+                        </div>
+                      </label>
+
+                      {selectedDetailsRow.isManualPinned && (
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                          <span className="text-[11px] font-bold text-emerald-300">
+                            Pozycja dodana ręcznie (przypięta na stałe do aplikacji)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveManualPinnedCar(selectedDetailsRow)}
+                            className="text-[11px] text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Usuń pojazd</span>
+                          </button>
+                        </div>
+                      )}
 
                       {lightingBumperSavedToast && (
                         <div className="text-xs font-bold text-emerald-400 flex items-center gap-1 pt-0.5 animate-pulse">
@@ -2925,7 +3209,7 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                     </div>
                   )}
 
-                  {/* Service Notice in Klient / Hurt / Settings when bumper removal is required */}
+                  {/* Service Notices in Klient / Hurt / Settings when bumper removal is required */}
                   {selectedDetailsRow.bumperRemovalRequired && (
                     <div className="bg-amber-500/15 border-2 border-amber-400/50 rounded-xl p-3.5 flex items-start gap-3 shadow-md">
                       <div className="w-9 h-9 rounded-lg bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
@@ -2933,10 +3217,26 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                       </div>
                       <div className="min-w-0">
                         <div className="text-sm font-extrabold text-amber-300">
-                          Wymagany demontaż zderzaka
+                          Wymagany demontaż zderzaka do konwersji świateł pozycyjnych
                         </div>
                         <p className="text-xs text-amber-100/80 mt-0.5 leading-relaxed">
-                          Przy realizacji konwersji oświetlenia w tym modelu wymagany jest demontaż zderzaka.
+                          Przy realizacji konwersji świateł pozycyjnych w tym modelu wymagany jest demontaż zderzaka.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedDetailsRow.fogLightBumperRemovalRequired && (
+                    <div className="bg-orange-500/15 border-2 border-orange-400/50 rounded-xl p-3.5 flex items-start gap-3 shadow-md">
+                      <div className="w-9 h-9 rounded-lg bg-orange-400/20 border border-orange-400/40 flex items-center justify-center text-orange-300 shrink-0">
+                        <AlertTriangle className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold text-orange-300">
+                          Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego
+                        </div>
+                        <p className="text-xs text-orange-100/80 mt-0.5 leading-relaxed">
+                          Przy realizacji konwersji światła przeciwmgłowego w tym modelu wymagany jest demontaż zderzaka.
                         </p>
                       </div>
                     </div>
@@ -3059,8 +3359,22 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
 
                       {selectedDetailsRow.bumperRemovalRequired && (
                         <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-3">
-                          <span className="text-[11px] text-amber-300 block mb-0.5 font-medium">Demontaż zderzaka</span>
+                          <span className="text-[11px] text-amber-300 block mb-0.5 font-medium">
+                            Demontaż zderzaka (światła pozycyjne)
+                          </span>
                           <span className="text-sm font-extrabold text-amber-300 flex items-center gap-1">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>Wymagany</span>
+                          </span>
+                        </div>
+                      )}
+
+                      {selectedDetailsRow.fogLightBumperRemovalRequired && (
+                        <div className="bg-orange-500/10 border border-orange-400/40 rounded-xl p-3">
+                          <span className="text-[11px] text-orange-300 block mb-0.5 font-medium">
+                            Demontaż zderzaka (światło przeciwmgłowe)
+                          </span>
+                          <span className="text-sm font-extrabold text-orange-300 flex items-center gap-1">
                             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                             <span>Wymagany</span>
                           </span>
@@ -3456,7 +3770,13 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                   {activeImageModal.row.bumperRemovalRequired && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300 bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 rounded-md">
                       <AlertTriangle className="w-3 h-3 text-amber-400" />
-                      <span>Wymagany demontaż zderzaka</span>
+                      <span>Wymagany demontaż zderzaka do konwersji świateł pozycyjnych</span>
+                    </span>
+                  )}
+                  {activeImageModal.row.fogLightBumperRemovalRequired && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-orange-300 bg-orange-500/15 border border-orange-500/40 px-2 py-0.5 rounded-md">
+                      <AlertTriangle className="w-3 h-3 text-orange-400" />
+                      <span>Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego</span>
                     </span>
                   )}
                 </div>
@@ -3568,6 +3888,244 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Car Add Modal (Strictly available in Settings after password login; permanently pinned to app) */}
+      {!readOnly && isAddManualCarModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-amber-400/40 rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl flex flex-col my-auto animate-in fade-in zoom-in-95 duration-200">
+            <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/70">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-400 shrink-0">
+                  <Car className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-white">Dodaj pojazd ręcznie</h3>
+                  <p className="text-[11px] text-emerald-300 font-semibold">
+                    Pozycja przypięta na stałe do aplikacji (przetrwa każdy import i aktualizację)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddManualCarModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all cursor-pointer"
+                title="Zamknij"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveManualCar} className="p-4 sm:p-6 space-y-4 overflow-y-auto max-h-[75vh]">
+              {manualFormError && (
+                <div className="bg-red-500/15 border border-red-500/40 text-red-200 text-xs font-semibold px-3 py-2.5 rounded-xl flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                  <span>{manualFormError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">
+                    Marka <span className="text-amber-400">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    list="manual-car-brands-datalist"
+                    value={manualBrand}
+                    onChange={(e) => setManualBrand(e.target.value)}
+                    placeholder="np. Audi lub nowa marka"
+                    required
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 font-semibold"
+                    autoFocus
+                  />
+                  <datalist id="manual-car-brands-datalist">
+                    {allBrands.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">
+                    Model <span className="text-amber-400">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={manualModel}
+                    onChange={(e) => setManualModel(e.target.value)}
+                    placeholder="np. Q7 / Model Y"
+                    required
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">
+                    Rocznik <span className="text-amber-400">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={manualYears}
+                    onChange={(e) => setManualYears(e.target.value)}
+                    placeholder="np. 2020-2024"
+                    required
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400 font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">Kod fabryczny</label>
+                  <input
+                    type="text"
+                    value={manualFactoryCode}
+                    onChange={(e) => setManualFactoryCode(e.target.value)}
+                    placeholder="np. 4M"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">Ilość lamp</label>
+                  <input
+                    type="text"
+                    value={manualLampCount}
+                    onChange={(e) => setManualLampCount(e.target.value)}
+                    placeholder="2"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">Instalacja</label>
+                  <input
+                    type="text"
+                    value={manualInstallation}
+                    onChange={(e) => setManualInstallation(e.target.value)}
+                    placeholder="Tak"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">Kodowanie</label>
+                  <input
+                    type="text"
+                    value={manualCoding}
+                    onChange={(e) => setManualCoding(e.target.value)}
+                    placeholder="Tak"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-400"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold text-amber-300">Kierunkowskaz Statyczny</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <input
+                      type="text"
+                      value={manualStaticSignal}
+                      onChange={(e) => setManualStaticSignal(e.target.value)}
+                      placeholder="Typ (LED)"
+                      className="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-white"
+                      title="Typ (LED / Żarówka)"
+                    />
+                    <input
+                      type="text"
+                      value={manualPriceClientStatic}
+                      onChange={(e) => setManualPriceClientStatic(e.target.value)}
+                      placeholder="Klient zł"
+                      className="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-amber-300 font-mono"
+                      title="Cena Klient (Stat)"
+                    />
+                    <input
+                      type="text"
+                      value={manualPriceBrokerStatic}
+                      onChange={(e) => setManualPriceBrokerStatic(e.target.value)}
+                      placeholder="Hurt zł"
+                      className="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-blue-300 font-mono"
+                      title="Cena Broker/Hurt (Stat)"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold text-blue-300">Kierunkowskaz Dynamiczny</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <input
+                      type="text"
+                      value={manualDynamicSignal}
+                      onChange={(e) => setManualDynamicSignal(e.target.value)}
+                      placeholder="Typ (LED)"
+                      className="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-white"
+                      title="Typ (LED)"
+                    />
+                    <input
+                      type="text"
+                      value={manualPriceClientDynamic}
+                      onChange={(e) => setManualPriceClientDynamic(e.target.value)}
+                      placeholder="Klient zł"
+                      className="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-amber-300 font-mono"
+                      title="Cena Klient (Dyn)"
+                    />
+                    <input
+                      type="text"
+                      value={manualPriceBrokerDynamic}
+                      onChange={(e) => setManualPriceBrokerDynamic(e.target.value)}
+                      placeholder="Hurt zł"
+                      className="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-blue-300 font-mono"
+                      title="Cena Broker/Hurt (Dyn)"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-amber-400/50 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={manualBumperPosition}
+                    onChange={(e) => setManualBumperPosition(e.target.checked)}
+                    className="w-4 h-4 rounded accent-amber-400 cursor-pointer shrink-0"
+                  />
+                  <span className="text-xs font-semibold text-slate-200">
+                    Wymagany demontaż zderzaka do konwersji świateł pozycyjnych
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-orange-400/50 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={manualBumperFog}
+                    onChange={(e) => setManualBumperFog(e.target.checked)}
+                    className="w-4 h-4 rounded accent-orange-400 cursor-pointer shrink-0"
+                  />
+                  <span className="text-xs font-semibold text-slate-200">
+                    Wymagany demontaż zderzaka do konwersji światła przeciwmgłowego
+                  </span>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsAddManualCarModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-all cursor-pointer"
+                >
+                  Anuluj
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingManualCar}
+                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs shadow-lg shadow-amber-500/20 transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.75]" />
+                  <span>{isSavingManualCar ? 'Zapisywanie...' : 'Dodaj i przypnij na stałe'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

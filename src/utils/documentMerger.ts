@@ -92,6 +92,14 @@ export function mergeDocuments(
         target.bumperRemovalRequired = true;
         changed = true;
       }
+      if (newRow.fogLightBumperRemovalRequired && !target.fogLightBumperRemovalRequired) {
+        target.fogLightBumperRemovalRequired = true;
+        changed = true;
+      }
+      if (newRow.isManualPinned && !target.isManualPinned) {
+        target.isManualPinned = true;
+        changed = true;
+      }
       if (changed) {
         updatedCount++;
       }

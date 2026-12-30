@@ -44,6 +44,7 @@ export default defineConfig(({ command }) => {
               '**/github-sync-config.json',
               '**/pricing-settings.json',
               '**/security-config.json',
+              '**/manual-pinned-models.json',
               '**/public/uploads/**',
               '**/uploads/**',
             ],

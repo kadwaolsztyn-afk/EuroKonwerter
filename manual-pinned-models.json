@@ -1,0 +1,26 @@
+[
+  {
+    "id": 462,
+    "lp": "462",
+    "brand": "Chevrolet",
+    "model": "Trax",
+    "factoryCode": "-",
+    "years": "2019",
+    "staticSignal": "-",
+    "priceClientStatic": "-",
+    "basePriceClientStatic": "-",
+    "priceBrokerStatic": "-",
+    "basePriceBrokerStatic": "-",
+    "dynamicSignal": "-",
+    "priceClientDynamic": "-",
+    "basePriceClientDynamic": "-",
+    "priceBrokerDynamic": "-",
+    "basePriceBrokerDynamic": "-",
+    "installation": "Tak",
+    "coding": "Nie",
+    "lampCount": "1",
+    "bumperRemovalRequired": false,
+    "fogLightBumperRemovalRequired": false,
+    "isManualPinned": true
+  }
+]
