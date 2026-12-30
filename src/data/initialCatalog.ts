@@ -1,6 +1,6 @@
 import { DocumentRow, ImportedDocument } from '../types';
 
-export const CURRENT_DATABASE_VERSION = "2026.03_ALL_v461_PROGRAM_20261230_1045";
+export const CURRENT_DATABASE_VERSION = "2026.03_ALL_v461_SYNC_20261230_2043";
 
 export const INITIAL_461_CATALOG_ROWS: DocumentRow[] = [
   {
@@ -20480,6 +20480,78 @@ export const INITIAL_461_CATALOG_ROWS: DocumentRow[] = [
       "",
       ""
     ]
+  },
+  {
+    "id": 462,
+    "lp": "462",
+    "brand": "Chevrolet",
+    "model": "Trax",
+    "factoryCode": "-",
+    "years": "2019",
+    "staticSignal": "-",
+    "priceClientStatic": "-",
+    "basePriceClientStatic": "-",
+    "priceBrokerStatic": "-",
+    "basePriceBrokerStatic": "-",
+    "dynamicSignal": "-",
+    "priceClientDynamic": "-",
+    "basePriceClientDynamic": "-",
+    "priceBrokerDynamic": "-",
+    "basePriceBrokerDynamic": "-",
+    "installation": "Tak",
+    "coding": "Nie",
+    "lampCount": "1",
+    "bumperRemovalRequired": false,
+    "fogLightBumperRemovalRequired": false,
+    "isManualPinned": true
+  },
+  {
+    "id": 463,
+    "lp": "463",
+    "brand": "Kia",
+    "model": "Stinger",
+    "factoryCode": "-",
+    "years": "2017-2023",
+    "staticSignal": "-",
+    "priceClientStatic": "-",
+    "basePriceClientStatic": "-",
+    "priceBrokerStatic": "-",
+    "basePriceBrokerStatic": "-",
+    "dynamicSignal": "-",
+    "priceClientDynamic": "-",
+    "basePriceClientDynamic": "-",
+    "priceBrokerDynamic": "-",
+    "basePriceBrokerDynamic": "-",
+    "installation": "Tak",
+    "coding": "Nie",
+    "lampCount": "1",
+    "bumperRemovalRequired": false,
+    "fogLightBumperRemovalRequired": true,
+    "isManualPinned": true
+  },
+  {
+    "id": 464,
+    "lp": "464",
+    "brand": "Hyundai",
+    "model": "Veloster",
+    "factoryCode": "-",
+    "years": "2018-2022",
+    "staticSignal": "-",
+    "priceClientStatic": "-",
+    "basePriceClientStatic": "-",
+    "priceBrokerStatic": "-",
+    "basePriceBrokerStatic": "-",
+    "dynamicSignal": "-",
+    "priceClientDynamic": "-",
+    "basePriceClientDynamic": "-",
+    "priceBrokerDynamic": "-",
+    "basePriceBrokerDynamic": "-",
+    "installation": "Tak",
+    "coding": "Tak",
+    "lampCount": "1",
+    "bumperRemovalRequired": false,
+    "fogLightBumperRemovalRequired": true,
+    "isManualPinned": true
   }
 ];
 
@@ -20488,9 +20560,9 @@ export const INITIAL_COMPREHENSIVE_CATALOG: ImportedDocument = {
   name: "sheet.html",
   fileType: "json",
   sizeFormatted: "320 KB",
-  importedAt: new Date("2026-12-30T09:57:06.808Z"),
+  importedAt: new Date("2026-12-30T19:43:23.965Z"),
   version: CURRENT_DATABASE_VERSION,
-  totalRows: 461,
+  totalRows: 464,
   brandsCount: 33,
   headers: [
     "LP.",
