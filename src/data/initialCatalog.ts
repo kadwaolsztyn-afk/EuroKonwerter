@@ -20563,7 +20563,7 @@ export const INITIAL_COMPREHENSIVE_CATALOG: ImportedDocument = {
   name: "sheet.html",
   fileType: "json",
   sizeFormatted: "320 KB",
-  importedAt: new Date("2026-12-31T10:50:10.143Z"),
+  importedAt: new Date("2026-12-31T10:56:35.762Z"),
   version: CURRENT_DATABASE_VERSION,
   totalRows: 464,
   brandsCount: 33,

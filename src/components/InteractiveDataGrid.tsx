@@ -3215,7 +3215,7 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
 
                   {/* Service Notices in Klient / Hurt (readOnly) when bumper removal is required */}
                   {readOnly && selectedDetailsRow.bumperRemovalRequired && (
-                    <div className="bg-amber-500/15 border-2 border-amber-400/50 rounded-xl p-3.5 flex items-start gap-3 shadow-md">
+                    <div className="bg-amber-500/15 border-2 border-amber-400/50 rounded-xl p-3.5 flex items-center gap-3 shadow-md">
                       <div className="w-9 h-9 rounded-lg bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
                         <AlertTriangle className="w-5 h-5" />
                       </div>
@@ -3223,9 +3223,6 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                         <div className="text-sm font-extrabold text-amber-300">
                           Wymagany demontaż zderzaka do konwersji świateł pozycyjnych
                         </div>
-                        <p className="text-xs text-amber-100/80 mt-0.5 leading-relaxed">
-                          Przy realizacji konwersji świateł pozycyjnych w tym modelu wymagany jest demontaż zderzaka.
-                        </p>
                       </div>
                     </div>
                   )}
