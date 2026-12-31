@@ -2431,8 +2431,12 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
           </div>
         ) : (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 sm:p-12 text-center flex flex-col items-center justify-center shadow-xl">
-            <div className="w-16 h-16 rounded-2xl bg-amber-400/10 border border-amber-400/25 text-amber-400 flex items-center justify-center mb-4 shadow-inner">
-              <Car className="w-8 h-8" />
+            <div className="w-16 h-16 rounded-2xl bg-slate-900 overflow-hidden flex items-center justify-center mb-4 shrink-0">
+              <img
+                src="/assets/aistudio/kadwa_logo_transparent.png"
+                alt="KaDWA Car Diagnostic & Coding"
+                className="w-full h-full object-contain"
+              />
             </div>
             <h3 className="text-lg font-bold text-white mb-2">
               Cennik konwersji lamp i multimediów
