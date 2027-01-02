@@ -39,13 +39,11 @@ function mergeWithInitialCatalog(doc: ImportedDocument): ImportedDocument {
     );
     const localNeedsPhoto = Boolean(
       !row.imageUrl ||
-      row.imageUrl.startsWith('data:image/') ||
       row.imageUrl.startsWith('data:image/svg')
     );
 
     const localNeedsMmPhoto = Boolean(
       !row.multimediaImageUrl ||
-      row.multimediaImageUrl.startsWith('data:image/') ||
       row.multimediaImageUrl.startsWith('data:image/svg')
     );
 

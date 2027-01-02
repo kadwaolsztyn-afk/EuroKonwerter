@@ -53,6 +53,112 @@ function atomicWriteFileSync(targetPath: string, content: string): void {
   fs.renameSync(tmpPath, targetPath);
 }
 
+function atomicWriteBufferSync(targetPath: string, buffer: Buffer): void {
+  const dir = path.dirname(targetPath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, buffer);
+  fs.renameSync(tmpPath, targetPath);
+}
+
+function saveUploadFileEverywhere(fileName: string, buffer: Buffer): void {
+  const safeName = path.basename(fileName);
+  atomicWriteBufferSync(path.join(UPLOADS_DIR, safeName), buffer);
+  try {
+    atomicWriteBufferSync(path.join(PUBLIC_UPLOADS_DIR, safeName), buffer);
+  } catch (_) {}
+  try {
+    const distDir = path.join(process.cwd(), 'dist');
+    if (fs.existsSync(distDir)) {
+      atomicWriteBufferSync(path.join(distDir, 'uploads', safeName), buffer);
+    }
+  } catch (_) {}
+}
+
+function uploadFileExistsLocally(uploadUrl: string): boolean {
+  if (!uploadUrl || !uploadUrl.startsWith('/uploads/')) return false;
+  const safeName = path.basename(uploadUrl.split('?')[0]);
+  if (!safeName || !/^[a-zA-Z0-9._-]+$/.test(safeName)) return false;
+  return (
+    fs.existsSync(path.join(UPLOADS_DIR, safeName)) ||
+    fs.existsSync(path.join(PUBLIC_UPLOADS_DIR, safeName)) ||
+    fs.existsSync(path.join(process.cwd(), 'dist', 'uploads', safeName))
+  );
+}
+
+function getUploadMimeType(fileName: string): string {
+  const ext = path.extname(fileName).toLowerCase();
+  if (ext === '.webp') return 'image/webp';
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  if (ext === '.png') return 'image/png';
+  if (ext === '.gif') return 'image/gif';
+  if (ext === '.svg') return 'image/svg+xml';
+  return 'application/octet-stream';
+}
+
+const inflightUploadFetches = new Map<string, Promise<Buffer | null>>();
+
+function parseRepoSlugFromConfig(): { owner: string; repo: string; branch: string } | null {
+  try {
+    const cfgPath = path.join(process.cwd(), 'github-sync-config.json');
+    if (!fs.existsSync(cfgPath)) return null;
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+    const rawUrl = String(cfg?.repoUrl || '').trim();
+    const match = rawUrl.match(/github\.com\/([^\/]+)\/([^\/\.#?]+)/i);
+    if (!match) return null;
+    return {
+      owner: match[1],
+      repo: match[2],
+      branch: String(cfg?.releaseTag || 'main').trim() || 'main',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function tryRecoverUploadFromGitHub(fileName: string): Promise<Buffer | null> {
+  if (inflightUploadFetches.has(fileName)) {
+    return inflightUploadFetches.get(fileName)!;
+  }
+  const job = (async () => {
+    const slug = parseRepoSlugFromConfig();
+    if (!slug) return null;
+    const encoded = encodeURIComponent(fileName);
+    const urls = [
+      `https://raw.githubusercontent.com/${slug.owner}/${slug.repo}/${slug.branch}/public/uploads/${encoded}`,
+      `https://cdn.jsdelivr.net/gh/${slug.owner}/${slug.repo}@${slug.branch}/public/uploads/${encoded}`,
+    ];
+    for (const url of urls) {
+      try {
+        const resp = await fetch(url, {
+          headers: { 'User-Agent': 'AutoLamp-PriceCatalog-Uploads/1.0' },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!resp.ok) continue;
+        const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+        if (ct && !ct.startsWith('image/') && ct !== 'application/octet-stream') continue;
+        const arr = await resp.arrayBuffer();
+        const buf = Buffer.from(arr);
+        if (buf.length < 100) continue;
+        saveUploadFileEverywhere(fileName, buf);
+        console.log(`[Uploads Self-Heal] Recovered ${fileName} from ${url} (${buf.length} bytes)`);
+        return buf;
+      } catch {
+        // try next source
+      }
+    }
+    return null;
+  })();
+  inflightUploadFetches.set(fileName, job);
+  try {
+    return await job;
+  } finally {
+    inflightUploadFetches.delete(fileName);
+  }
+}
+
 function getManualModelSignature(row: any): string {
   return `${String(row?.brand || '').trim()}|||${String(row?.model || '').trim()}|||${String(row?.years || '').trim()}`.toLowerCase();
 }
@@ -290,9 +396,23 @@ async function startServer() {
 
   // Static serving for uploads across local development, distribution build, and container environments
   const distUploadsDir = path.join(process.cwd(), 'dist', 'uploads');
-  app.use('/uploads', express.static(distUploadsDir, { maxAge: '30d' }));
   app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '30d' }));
   app.use('/uploads', express.static(PUBLIC_UPLOADS_DIR, { maxAge: '30d' }));
+  app.use('/uploads', express.static(distUploadsDir, { maxAge: '30d' }));
+  // Self-healing fallback: if an upload is missing locally, try recovering it from GitHub and caching locally
+  app.use('/uploads', async (req, res) => {
+    const reqPath = (req.path || '').replace(/^\/+/, '');
+    if (!reqPath || reqPath.includes('/') || !/^[a-zA-Z0-9._-]+$/.test(reqPath)) {
+      return res.status(404).type('text/plain').send('Upload not found');
+    }
+    const recovered = await tryRecoverUploadFromGitHub(reqPath);
+    if (recovered) {
+      res.setHeader('Content-Type', getUploadMimeType(reqPath));
+      res.setHeader('Cache-Control', 'public, max-age=2592000');
+      return res.status(200).send(recovered);
+    }
+    return res.status(404).type('text/plain').send('Upload not found');
+  });
 
   // Static serving for icons, favicons, manifest, and apple-touch-icon
   const iconRoutes = [
@@ -770,13 +890,7 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
         await optimizeImageBuffer(rawBuffer, incomingMime);
 
       const finalFileName = `${safeBase}_${Date.now()}.${finalExt}`;
-      const targetPath = path.join(UPLOADS_DIR, finalFileName);
-      const publicTargetPath = path.join(PUBLIC_UPLOADS_DIR, finalFileName);
-
-      fs.writeFileSync(targetPath, finalBuffer);
-      try {
-        fs.writeFileSync(publicTargetPath, finalBuffer);
-      } catch (_) {}
+      saveUploadFileEverywhere(finalFileName, finalBuffer);
 
       console.log(
         `[Uploads] Compressed & saved image ${finalFileName}: ${(originalSize / 1024).toFixed(1)} KB -> ${(optimizedSize / 1024).toFixed(1)} KB (${savedPercent} space saved)`
@@ -914,11 +1028,7 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
               const { buffer: optBuffer, ext } = await optimizeImageBuffer(rawBuffer, mime);
 
               const fileName = `lampa_${cleanBrand}_${cleanModel}_${row.id}.${ext}`;
-              const targetPath = path.join(UPLOADS_DIR, fileName);
-              const publicTargetPath = path.join(PUBLIC_UPLOADS_DIR, fileName);
-
-              fs.writeFileSync(targetPath, optBuffer);
-              try { fs.writeFileSync(publicTargetPath, optBuffer); } catch (_) {}
+              saveUploadFileEverywhere(fileName, optBuffer);
 
               row.imageUrl = `/uploads/${fileName}`;
               migratedCount++;
@@ -937,11 +1047,7 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
               const { buffer: optBuffer, ext } = await optimizeImageBuffer(rawBuffer, mime);
 
               const fileName = `multimedia_${cleanBrand}_${cleanModel}_${row.id}.${ext}`;
-              const targetPath = path.join(UPLOADS_DIR, fileName);
-              const publicTargetPath = path.join(PUBLIC_UPLOADS_DIR, fileName);
-
-              fs.writeFileSync(targetPath, optBuffer);
-              try { fs.writeFileSync(publicTargetPath, optBuffer); } catch (_) {}
+              saveUploadFileEverywhere(fileName, optBuffer);
 
               row.multimediaImageUrl = `/uploads/${fileName}`;
               migratedCount++;
@@ -964,11 +1070,7 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
                   const { buffer: optBuffer, ext } = await optimizeImageBuffer(rawBuffer, mime);
 
                   const fileName = `multimedia_${cleanBrand}_${cleanModel}_${row.id}_${mIdx + 1}.${ext}`;
-                  const targetPath = path.join(UPLOADS_DIR, fileName);
-                  const publicTargetPath = path.join(PUBLIC_UPLOADS_DIR, fileName);
-
-                  fs.writeFileSync(targetPath, optBuffer);
-                  try { fs.writeFileSync(publicTargetPath, optBuffer); } catch (_) {}
+                  saveUploadFileEverywhere(fileName, optBuffer);
 
                   mItem.imageUrl = `/uploads/${fileName}`;
                   if (mIdx === 0) {
@@ -1698,7 +1800,7 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
         });
       }
 
-      // Preserve local bumper removal flags if remote catalog has not explicitly set them
+      // Preserve local bumper removal flags AND valid local photos if remote catalog lacks them
       if (fs.existsSync(DATA_FILE)) {
         try {
           const existingRaw = fs.readFileSync(DATA_FILE, 'utf-8');
@@ -1706,8 +1808,10 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
           if (existingDoc && Array.isArray(existingDoc.rows)) {
             const localBumperById = new Map<number, boolean>();
             const localFogBumperById = new Map<number, boolean>();
+            const localRowById = new Map<number, any>();
             for (const er of existingDoc.rows) {
               if (er && typeof er.id === 'number') {
+                localRowById.set(er.id, er);
                 if (typeof er.bumperRemovalRequired === 'boolean') {
                   localBumperById.set(er.id, er.bumperRemovalRequired);
                 }
@@ -1716,8 +1820,20 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
                 }
               }
             }
+            const isValidLocalPhoto = (url: unknown): url is string => {
+              if (typeof url !== 'string' || !url.trim()) return false;
+              if (url.startsWith('data:image/') && !url.startsWith('data:image/svg')) return true;
+              if (url.startsWith('/uploads/')) return uploadFileExistsLocally(url);
+              return url.startsWith('http://') || url.startsWith('https://');
+            };
+            const isBrokenRemotePhoto = (url: unknown): boolean => {
+              if (typeof url !== 'string' || !url.trim()) return true;
+              if (url.startsWith('data:image/svg')) return true;
+              return false;
+            };
             documentToSave.rows = documentToSave.rows.map((r: any) => {
               if (!r) return r;
+              const localRow = localRowById.get(r.id);
               const nextBumper =
                 r.bumperRemovalRequired === undefined && localBumperById.has(r.id)
                   ? localBumperById.get(r.id)
@@ -1726,10 +1842,20 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
                 r.fogLightBumperRemovalRequired === undefined && localFogBumperById.has(r.id)
                   ? localFogBumperById.get(r.id)
                   : r.fogLightBumperRemovalRequired;
+              const nextImageUrl =
+                isBrokenRemotePhoto(r.imageUrl) && localRow && isValidLocalPhoto(localRow.imageUrl)
+                  ? localRow.imageUrl
+                  : r.imageUrl;
+              const nextMmImageUrl =
+                isBrokenRemotePhoto(r.multimediaImageUrl) && localRow && isValidLocalPhoto(localRow.multimediaImageUrl)
+                  ? localRow.multimediaImageUrl
+                  : r.multimediaImageUrl;
               return {
                 ...r,
                 ...(nextBumper !== undefined ? { bumperRemovalRequired: nextBumper } : {}),
                 ...(nextFog !== undefined ? { fogLightBumperRemovalRequired: nextFog } : {}),
+                ...(nextImageUrl !== undefined ? { imageUrl: nextImageUrl } : {}),
+                ...(nextMmImageUrl !== undefined ? { multimediaImageUrl: nextMmImageUrl } : {}),
               };
             });
           }
@@ -1981,9 +2107,21 @@ async function pushViaGitHubRestApiOnServer(
       }
     }
 
-    // Include recent uploaded photos (up to 120 photos)
+    // Include the most recently modified uploaded photos (up to 150) regardless of brand alphabet
     if (fs.existsSync(PUBLIC_UPLOADS_DIR)) {
-      const uploadFiles = fs.readdirSync(PUBLIC_UPLOADS_DIR).filter((f) => !f.startsWith('.')).slice(-120);
+      const uploadFiles = fs
+        .readdirSync(PUBLIC_UPLOADS_DIR)
+        .filter((f) => !f.startsWith('.'))
+        .map((f) => {
+          try {
+            return { f, mtime: fs.statSync(path.join(PUBLIC_UPLOADS_DIR, f)).mtimeMs };
+          } catch {
+            return { f, mtime: 0 };
+          }
+        })
+        .sort((a, b) => b.mtime - a.mtime)
+        .slice(0, 150)
+        .map((item) => item.f);
       for (const uf of uploadFiles) {
         try {
           const filePath = path.join(PUBLIC_UPLOADS_DIR, uf);
@@ -2121,26 +2259,56 @@ async function pushViaGitHubRestApiOnServer(
       let docToPush = document;
       if (docToPush && Array.isArray(docToPush.rows)) {
         for (const row of docToPush.rows) {
+          const cleanBrand = (row.brand || 'auto').toLowerCase().replace(/[^a-z0-9_-]+/gi, '_');
+          const cleanModel = (row.model || 'model').toLowerCase().replace(/[^a-z0-9_-]+/gi, '_');
           if (row.imageUrl && typeof row.imageUrl === 'string' && row.imageUrl.startsWith('data:image/')) {
             const matches = row.imageUrl.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
             if (matches && matches.length === 3) {
               const mime = matches[1];
               const rawBuffer = Buffer.from(matches[2], 'base64');
               const { buffer: optBuffer, ext } = await optimizeImageBuffer(rawBuffer, mime);
-
-              const cleanBrand = (row.brand || 'auto').toLowerCase().replace(/[^a-z0-9_-]+/gi, '_');
-              const cleanModel = (row.model || 'model').toLowerCase().replace(/[^a-z0-9_-]+/gi, '_');
               const fileName = `lampa_${cleanBrand}_${cleanModel}_${row.id}.${ext}`;
-
-              const targetPath = path.join(UPLOADS_DIR, fileName);
-              const publicTargetPath = path.join(PUBLIC_UPLOADS_DIR, fileName);
-
               try {
-                fs.writeFileSync(targetPath, optBuffer);
-                fs.writeFileSync(publicTargetPath, optBuffer);
+                saveUploadFileEverywhere(fileName, optBuffer);
                 row.imageUrl = `/uploads/${fileName}`;
               } catch (writeImgErr) {
                 console.warn('Failed writing image to uploads:', writeImgErr);
+              }
+            }
+          }
+          if (row.multimediaImageUrl && typeof row.multimediaImageUrl === 'string' && row.multimediaImageUrl.startsWith('data:image/')) {
+            const matches = row.multimediaImageUrl.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+            if (matches && matches.length === 3) {
+              const mime = matches[1];
+              const rawBuffer = Buffer.from(matches[2], 'base64');
+              const { buffer: optBuffer, ext } = await optimizeImageBuffer(rawBuffer, mime);
+              const fileName = `multimedia_${cleanBrand}_${cleanModel}_${row.id}.${ext}`;
+              try {
+                saveUploadFileEverywhere(fileName, optBuffer);
+                row.multimediaImageUrl = `/uploads/${fileName}`;
+              } catch (writeImgErr) {
+                console.warn('Failed writing multimedia image to uploads:', writeImgErr);
+              }
+            }
+          }
+          if (Array.isArray(row.multimediaItems)) {
+            for (let mIdx = 0; mIdx < row.multimediaItems.length; mIdx++) {
+              const mItem = row.multimediaItems[mIdx];
+              if (mItem && mItem.imageUrl && typeof mItem.imageUrl === 'string' && mItem.imageUrl.startsWith('data:image/')) {
+                const matches = mItem.imageUrl.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+                if (matches && matches.length === 3) {
+                  const mime = matches[1];
+                  const rawBuffer = Buffer.from(matches[2], 'base64');
+                  const { buffer: optBuffer, ext } = await optimizeImageBuffer(rawBuffer, mime);
+                  const fileName = `multimedia_${cleanBrand}_${cleanModel}_${row.id}_${mIdx + 1}.${ext}`;
+                  try {
+                    saveUploadFileEverywhere(fileName, optBuffer);
+                    mItem.imageUrl = `/uploads/${fileName}`;
+                    if (mIdx === 0) row.multimediaImageUrl = mItem.imageUrl;
+                  } catch (writeImgErr) {
+                    console.warn('Failed writing multimediaItem image to uploads:', writeImgErr);
+                  }
+                }
               }
             }
           }
@@ -2212,6 +2380,21 @@ async function pushViaGitHubRestApiOnServer(
             child_process.execSync(`git reset --mixed origin/${branch}`, execOpts);
           } catch (resetErr: any) {
             console.log('[Git Push] Alignment notice:', resetErr.message);
+          }
+        }
+
+        // Prevent accidental deletions of existing public/uploads photos that were lost in a container reset
+        if (remoteBranchExists) {
+          try {
+            const deletedUploads = child_process
+              .execSync('git diff --name-only --diff-filter=D -- public/uploads/', execOpts)
+              .trim();
+            if (deletedUploads) {
+              child_process.execSync('git checkout -- public/uploads/', execOpts);
+              console.log(`[Git Push] Preserved ${deletedUploads.split('\n').length} existing photos in public/uploads/.`);
+            }
+          } catch (preserveErr: any) {
+            console.warn('[Git Push] Could not preserve deleted uploads:', preserveErr.message);
           }
         }
 
