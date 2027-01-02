@@ -93,7 +93,7 @@ export const MultimediaZoomImage: React.FC<MultimediaZoomImageProps> = ({
           setIsZoomed(true);
         }}
         className={`relative group/zoom cursor-pointer inline-flex items-center justify-center ${containerClassName}`}
-        title="Kliknij lupkę lub zdjęcie, aby powiększyć"
+        title="Powiększ"
       >
         <img
           src={src}
@@ -2986,7 +2986,7 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                         <div
                           onClick={() => handleOpenImageModal(selectedDetailsRow)}
                           className="relative group/lamp cursor-zoom-in rounded-xl overflow-hidden flex items-center justify-center"
-                          title="Kliknij, aby powiększyć i przybliżyć zdjęcie"
+                          title="Powiększ"
                         >
                           <img
                             src={selectedDetailsRow.imageUrl}
@@ -2994,22 +2994,9 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                             className="max-h-[250px] max-w-full object-contain rounded-xl shadow-lg transition-transform duration-200 group-hover/lamp:scale-[1.02]"
                             referrerPolicy="no-referrer"
                           />
-                          <div className="absolute right-2 bottom-2 px-2 py-1 rounded-lg bg-slate-950/85 group-hover/lamp:bg-amber-500 border border-slate-700 group-hover/lamp:border-amber-400 text-amber-400 group-hover/lamp:text-slate-950 transition-all duration-150 shadow-md flex items-center gap-1 text-[11px] font-bold">
+                          <div className="absolute right-2 bottom-2 p-1.5 rounded-lg bg-slate-950/85 group-hover/lamp:bg-amber-500 border border-slate-700 group-hover/lamp:border-amber-400 text-amber-400 group-hover/lamp:text-slate-950 transition-all duration-150 shadow-md flex items-center justify-center">
                             <ZoomIn className="w-3.5 h-3.5" />
-                            <span>Powiększ</span>
                           </div>
-                        </div>
-                        <div className="mt-2 text-[11px] text-slate-400 flex items-center gap-1.5 font-medium">
-                          <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Zdjęcie referencyjne lampy</span>
-                          <span className="text-slate-600">•</span>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenImageModal(selectedDetailsRow)}
-                            className="text-amber-400 hover:text-amber-300 font-semibold underline underline-offset-2 cursor-pointer"
-                          >
-                            Kliknij, aby przybliżyć
-                          </button>
                         </div>
                       </div>
                     ) : (
@@ -3609,10 +3596,6 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                               containerClassName="max-h-[220px] max-w-full flex items-center justify-center"
                               className="max-h-[220px] max-w-full object-contain rounded-xl shadow-lg"
                             />
-                            <div className="mt-2 text-[11px] text-slate-400 flex items-center gap-1 font-medium">
-                              <Tv className="w-3.5 h-3.5 text-amber-400" />
-                              <span>Zdjęcie zestawu multimedialnego (kliknij lupkę, aby powiększyć)</span>
-                            </div>
                           </div>
                         ) : (
                           <div className="text-slate-500 text-xs flex flex-col items-center gap-2 py-6">

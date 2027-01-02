@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ZoomIn,
-  ZoomOut,
   RotateCcw,
   Maximize2,
   Minimize2,
@@ -276,74 +274,6 @@ export const ZoomableImageCanvas: React.FC<ZoomableImageCanvasProps> = ({
     dragStartRef.current = null;
   };
 
-  const percent = Math.round(scale * 100);
-
-  const toolbar = (
-    <div className="flex items-center justify-between gap-2 flex-wrap px-3 py-2 bg-slate-900/95 border-b border-slate-800 shrink-0">
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={handleZoomOut}
-          disabled={scale <= minScale}
-          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed text-slate-200 hover:text-amber-300 border border-slate-700 transition-colors cursor-pointer"
-          title="Oddal (−)"
-          aria-label="Oddal zdjęcie"
-        >
-          <ZoomOut className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={handleReset}
-          className="min-w-[56px] px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-amber-300 font-mono font-bold text-xs text-center transition-colors cursor-pointer"
-          title="Przywróć 100% (0)"
-        >
-          {percent}%
-        </button>
-
-        <button
-          type="button"
-          onClick={handleZoomIn}
-          disabled={scale >= maxScale}
-          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed text-slate-200 hover:text-amber-300 border border-slate-700 transition-colors cursor-pointer"
-          title="Przybliż (+)"
-          aria-label="Przybliż zdjęcie"
-        >
-          <ZoomIn className="w-4 h-4" />
-        </button>
-
-        {scale > 1.01 && (
-          <button
-            type="button"
-            onClick={handleReset}
-            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ml-1"
-            title="Dopasuj do okna (0)"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Dopasuj</span>
-          </button>
-        )}
-      </div>
-
-      <div className="flex items-center gap-2">
-        <span className="text-[10px] sm:text-[11px] text-slate-400 hidden md:inline">
-          Kółko myszy / 2× klik: przybliż • Przeciągnij: przesuń
-        </span>
-        {showFullscreenButton && (
-          <button
-            type="button"
-            onClick={() => setIsFullscreen((prev) => !prev)}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-500 text-slate-200 hover:text-slate-950 border border-slate-700 hover:border-amber-400 transition-colors cursor-pointer"
-            title={isFullscreen ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'}
-            aria-label={isFullscreen ? 'Wyjdź z pełnego ekranu' : 'Otwórz na pełnym ekranie'}
-          >
-            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-
   const canvasViewport = (
     <div
       ref={containerRef}
@@ -369,9 +299,34 @@ export const ZoomableImageCanvas: React.FC<ZoomableImageCanvasProps> = ({
         className="max-w-full max-h-full object-contain pointer-events-none will-change-transform rounded-lg shadow-2xl p-2"
       />
 
-      {scale <= 1.01 && (
-        <div className="pointer-events-none absolute bottom-2.5 right-2.5 px-2 py-1 rounded-lg bg-slate-900/85 border border-slate-700/80 text-[10px] font-semibold text-slate-300 sm:hidden">
-          Szczypnij lub 2× stuknij, aby przybliżyć
+      {(showFullscreenButton || scale > 1.01) && (
+        <div
+          className="absolute top-2.5 right-2.5 flex items-center gap-1.5 z-10"
+          onMouseDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          {scale > 1.01 && (
+            <button
+              type="button"
+              onClick={handleReset}
+              className="p-1.5 rounded-lg bg-slate-900/85 hover:bg-slate-800 text-slate-200 hover:text-white border border-slate-700/80 transition-colors cursor-pointer"
+              title="Dopasuj do okna"
+              aria-label="Dopasuj do okna"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+          )}
+          {showFullscreenButton && (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((prev) => !prev)}
+              className="p-1.5 rounded-lg bg-slate-900/85 hover:bg-amber-500 text-slate-200 hover:text-slate-950 border border-slate-700/80 hover:border-amber-400 transition-colors cursor-pointer"
+              title={isFullscreen ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'}
+              aria-label={isFullscreen ? 'Wyjdź z pełnego ekranu' : 'Otwórz na pełnym ekranie'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -394,7 +349,6 @@ export const ZoomableImageCanvas: React.FC<ZoomableImageCanvasProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
-        {toolbar}
         {canvasViewport}
       </div>,
       document.body
@@ -403,7 +357,6 @@ export const ZoomableImageCanvas: React.FC<ZoomableImageCanvasProps> = ({
 
   return (
     <div className="flex flex-col w-full overflow-hidden">
-      {toolbar}
       {canvasViewport}
     </div>
   );
@@ -488,10 +441,7 @@ export const ZoomableImageLightboxModal: React.FC<ZoomableImageLightboxModalProp
         />
 
         {/* Footer */}
-        <div className="p-2.5 sm:px-4 bg-slate-900 border-t border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-400 shrink-0">
-          <span className="text-[11px] text-slate-400 truncate">
-            Użyj przycisków + / −, kółka myszy lub szczypania, aby powiększać i przesuwać zdjęcie.
-          </span>
+        <div className="p-2.5 sm:px-4 bg-slate-900 border-t border-slate-800 flex items-center justify-end gap-2 text-xs text-slate-400 shrink-0">
           <button
             type="button"
             onClick={onClose}

@@ -319,7 +319,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                         })
                       }
                       className="relative group/gal cursor-zoom-in rounded-xl overflow-hidden flex items-center justify-center"
-                      title="Kliknij, aby powiększyć i przybliżyć zdjęcie"
+                      title="Powiększ"
                     >
                       <img
                         src={selectedRow.imageUrl}
@@ -327,9 +327,8 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                         className="max-h-[240px] max-w-full object-contain rounded transition-transform duration-200 group-hover/gal:scale-[1.02]"
                         referrerPolicy="no-referrer"
                       />
-                      <div className="absolute right-2 bottom-2 px-2 py-1 rounded-lg bg-slate-950/85 group-hover/gal:bg-amber-500 border border-slate-700 group-hover/gal:border-amber-400 text-amber-400 group-hover/gal:text-slate-950 transition-all shadow-md flex items-center gap-1 text-[11px] font-bold">
+                      <div className="absolute right-2 bottom-2 p-1.5 rounded-lg bg-slate-950/85 group-hover/gal:bg-amber-500 border border-slate-700 group-hover/gal:border-amber-400 text-amber-400 group-hover/gal:text-slate-950 transition-all shadow-md flex items-center justify-center">
                         <ZoomIn className="w-3.5 h-3.5" />
-                        <span>Powiększ</span>
                       </div>
                     </div>
                   ) : (
@@ -458,7 +457,7 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                           })
                         }
                         className="relative group/gal cursor-zoom-in rounded-xl overflow-hidden flex items-center justify-center"
-                        title="Kliknij, aby powiększyć i przybliżyć zdjęcie"
+                        title="Powiększ"
                       >
                         <img
                           src={activeMm.imageUrl}
@@ -466,9 +465,8 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                           className="max-h-[240px] max-w-full object-contain rounded transition-transform duration-200 group-hover/gal:scale-[1.02]"
                           referrerPolicy="no-referrer"
                         />
-                        <div className="absolute right-2 bottom-2 px-2 py-1 rounded-lg bg-slate-950/85 group-hover/gal:bg-amber-500 border border-slate-700 group-hover/gal:border-amber-400 text-amber-400 group-hover/gal:text-slate-950 transition-all shadow-md flex items-center gap-1 text-[11px] font-bold">
+                        <div className="absolute right-2 bottom-2 p-1.5 rounded-lg bg-slate-950/85 group-hover/gal:bg-amber-500 border border-slate-700 group-hover/gal:border-amber-400 text-amber-400 group-hover/gal:text-slate-950 transition-all shadow-md flex items-center justify-center">
                           <ZoomIn className="w-3.5 h-3.5" />
-                          <span>Powiększ</span>
                         </div>
                       </div>
                     ) : (

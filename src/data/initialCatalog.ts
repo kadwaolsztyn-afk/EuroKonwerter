@@ -20574,7 +20574,7 @@ export const INITIAL_COMPREHENSIVE_CATALOG: ImportedDocument = {
   name: "sheet.html",
   fileType: "json",
   sizeFormatted: "320 KB",
-  importedAt: new Date("2027-01-02T11:48:00.267Z"),
+  importedAt: new Date("2027-01-02T11:56:52.919Z"),
   version: CURRENT_DATABASE_VERSION,
   totalRows: 464,
   brandsCount: 33,

@@ -21,12 +21,11 @@
     "lampCount": "1",
     "bumperRemovalRequired": false,
     "fogLightBumperRemovalRequired": false,
-    "isManualPinned": true,
-    "imageUrl": "/uploads/lampa_chevrolet_trax_462.webp"
+    "isManualPinned": true
   },
   {
     "id": 464,
-    "lp": "464",
+    "lp": "463",
     "brand": "Hyundai",
     "model": "Veloster",
     "factoryCode": "-",
@@ -51,7 +50,7 @@
   },
   {
     "id": 463,
-    "lp": "463",
+    "lp": "464",
     "brand": "Kia",
     "model": "Stinger",
     "factoryCode": "-",
