@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useRef, useEffect, useDeferredValue, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import {
   Search,
   Car,
@@ -43,6 +42,7 @@ import { uploadImageToProgramFolder } from '../utils/imageUpload';
 import { filterCatalogRows, normalizeForSearch, toCompactSearch, matchesModelFilter } from '../utils/searchEngine';
 import { normalizeMultimediaItems, syncMultimediaFields, createNewMultimediaItem } from '../utils/multimediaUtils';
 import { upsertManualPinnedModel, removeManualPinnedModel, getManualModelSignature } from '../utils/manualModels';
+import { ZoomableImageCanvas, ZoomableImageLightboxModal } from './ZoomableImageViewer';
 
 export type SortColumnKey =
   | 'lp'
@@ -108,88 +108,19 @@ export const MultimediaZoomImage: React.FC<MultimediaZoomImageProps> = ({
         </div>
       </div>
 
-      {/* Enlarged Lightbox Popup via Portal */}
-      {isZoomed &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[99999] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-in fade-in zoom-in-95 duration-200"
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsZoomed(false);
-            }}
-          >
-            <div
-              className="bg-slate-900 border-2 border-amber-400/60 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden shadow-2xl flex flex-col pointer-events-auto"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header */}
-              <div className="p-3.5 sm:p-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-amber-400/10 border border-amber-400/30 flex items-center justify-center text-amber-400 shrink-0">
-                    <Tv className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[11px] font-extrabold text-amber-400 uppercase tracking-wider bg-amber-400/15 border border-amber-400/30 px-2 py-0.5 rounded-md">
-                        {badgeText}
-                      </span>
-                      {version && (
-                        <span className="text-xs font-bold text-slate-200 bg-slate-800 px-2 py-0.5 rounded border border-slate-700 truncate">
-                          {version}
-                        </span>
-                      )}
-                    </div>
-                    {title && (
-                      <h4 className="text-sm sm:text-base font-extrabold text-white mt-1 truncate">
-                        {title} {subtitle ? `(${subtitle})` : ''}
-                      </h4>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <div className="inline-flex items-center gap-1.5 text-xs text-amber-300 bg-amber-400/15 border border-amber-400/30 px-2.5 py-1 rounded-lg font-bold">
-                    <ZoomIn className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Powiększenie</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsZoomed(false)}
-                    className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all cursor-pointer border border-slate-700"
-                    title="Zamknij powiększenie"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Large Image Box */}
-              <div className="p-4 sm:p-6 bg-slate-950 flex items-center justify-center flex-1 overflow-hidden min-h-[300px]">
-                <img
-                  src={src}
-                  alt={alt}
-                  className="max-h-[65vh] max-w-full object-contain rounded-xl shadow-2xl transition-transform duration-300 hover:scale-[1.02]"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-
-              {/* Footer */}
-              <div className="p-3 sm:px-4 bg-slate-900 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-                <span className="text-[11px] text-slate-400">
-                  Kliknij poza oknem lub przycisk &quot;Zamknij&quot;, aby powrócić.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsZoomed(false)}
-                  className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold rounded-xl text-xs transition-all cursor-pointer shadow-md"
-                >
-                  Zamknij
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      {/* Enlarged Zoomable Lightbox Popup via Portal */}
+      {isZoomed && (
+        <ZoomableImageLightboxModal
+          src={src}
+          alt={alt}
+          title={title}
+          subtitle={subtitle}
+          version={version}
+          badgeText={badgeText}
+          variant="multimedia"
+          onClose={() => setIsZoomed(false)}
+        />
+      )}
     </>
   );
 };
@@ -3052,15 +2983,33 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                   <div className="bg-slate-950 rounded-2xl border border-slate-800 p-4 flex flex-col items-center justify-center min-h-[190px] relative overflow-hidden">
                     {selectedDetailsRow.imageUrl ? (
                       <div className="relative flex flex-col items-center">
-                        <img
-                          src={selectedDetailsRow.imageUrl}
-                          alt={`${selectedDetailsRow.brand} ${selectedDetailsRow.model}`}
-                          className="max-h-[230px] max-w-full object-contain rounded-xl shadow-lg"
-                          referrerPolicy="no-referrer"
-                        />
-                        <div className="mt-2 text-[11px] text-slate-400 flex items-center gap-1 font-medium">
+                        <div
+                          onClick={() => handleOpenImageModal(selectedDetailsRow)}
+                          className="relative group/lamp cursor-zoom-in rounded-xl overflow-hidden flex items-center justify-center"
+                          title="Kliknij, aby powiększyć i przybliżyć zdjęcie"
+                        >
+                          <img
+                            src={selectedDetailsRow.imageUrl}
+                            alt={`${selectedDetailsRow.brand} ${selectedDetailsRow.model}`}
+                            className="max-h-[250px] max-w-full object-contain rounded-xl shadow-lg transition-transform duration-200 group-hover/lamp:scale-[1.02]"
+                            referrerPolicy="no-referrer"
+                          />
+                          <div className="absolute right-2 bottom-2 px-2 py-1 rounded-lg bg-slate-950/85 group-hover/lamp:bg-amber-500 border border-slate-700 group-hover/lamp:border-amber-400 text-amber-400 group-hover/lamp:text-slate-950 transition-all duration-150 shadow-md flex items-center gap-1 text-[11px] font-bold">
+                            <ZoomIn className="w-3.5 h-3.5" />
+                            <span>Powiększ</span>
+                          </div>
+                        </div>
+                        <div className="mt-2 text-[11px] text-slate-400 flex items-center gap-1.5 font-medium">
                           <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
                           <span>Zdjęcie referencyjne lampy</span>
+                          <span className="text-slate-600">•</span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenImageModal(selectedDetailsRow)}
+                            className="text-amber-400 hover:text-amber-300 font-semibold underline underline-offset-2 cursor-pointer"
+                          >
+                            Kliknij, aby przybliżyć
+                          </button>
                         </div>
                       </div>
                     ) : (
@@ -3733,10 +3682,16 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
 
       {/* High Res Lightbox & Image Customizer */}
       {activeImageModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl flex flex-col">
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-              <div>
+        <div
+          className="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-5"
+          onClick={() => setActiveImageModal(null)}
+        >
+          <div
+            className="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-5xl w-full max-h-[94vh] overflow-hidden shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-3 sm:p-4 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0 bg-slate-950">
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">
                     {activeImageModal.row.brand}
@@ -3754,33 +3709,35 @@ export const InteractiveDataGrid: React.FC<InteractiveDataGridProps> = ({
                     </span>
                   )}
                 </div>
-                <h3 className="font-bold text-base text-white">
+                <h3 className="font-bold text-sm sm:text-base text-white truncate">
                   {activeImageModal.row.model} ({activeImageModal.row.years})
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setActiveImageModal(null)}
-                className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 cursor-pointer shrink-0"
+                title="Zamknij (Esc)"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
             </div>
 
-            <div className="p-6 bg-slate-950 flex flex-col items-center justify-center min-h-[260px]">
-              {activeImageModal.row.imageUrl ? (
-                <img
-                  src={activeImageModal.row.imageUrl}
-                  alt={activeImageModal.row.brand}
-                  className="max-h-[280px] max-w-full object-contain rounded-lg shadow-lg"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
+            {activeImageModal.row.imageUrl ? (
+              <ZoomableImageCanvas
+                src={activeImageModal.row.imageUrl}
+                alt={`${activeImageModal.row.brand} ${activeImageModal.row.model} (${activeImageModal.row.years})`}
+                className="h-[52vh] sm:h-[60vh] min-h-[260px]"
+                onRequestClose={() => setActiveImageModal(null)}
+              />
+            ) : (
+              <div className="p-6 bg-slate-950 flex flex-col items-center justify-center min-h-[260px]">
                 <div className="text-slate-500 text-sm flex flex-col items-center gap-2">
                   <ImageIcon className="w-12 h-12 text-slate-600" />
                   <span>Brak przypisanego zdjęcia</span>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
             <div className="p-4 bg-slate-900 border-t border-slate-800 flex flex-col gap-3 text-xs">
               {!readOnly && onUpdateRowImage ? (

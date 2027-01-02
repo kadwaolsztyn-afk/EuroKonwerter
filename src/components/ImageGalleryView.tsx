@@ -1,9 +1,10 @@
 import React, { useState, useMemo, useRef } from 'react';
-import { Search, Image as ImageIcon, ExternalLink, X, Car, Filter, Upload, ImagePlus, Sparkles, Trash2, Lightbulb, Tv, Info } from 'lucide-react';
+import { Search, Image as ImageIcon, ExternalLink, X, Car, Filter, Upload, ImagePlus, Sparkles, Trash2, Lightbulb, Tv, Info, ZoomIn } from 'lucide-react';
 import { ImportedDocument, DocumentRow, ExtractedImage } from '../types';
 import { uploadImageToProgramFolder } from '../utils/imageUpload';
 import { filterCatalogRows } from '../utils/searchEngine';
 import { normalizeMultimediaItems } from '../utils/multimediaUtils';
+import { ZoomableImageLightboxModal } from './ZoomableImageViewer';
 
 interface ImageGalleryViewProps {
   document: ImportedDocument;
@@ -21,6 +22,15 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
   const [selectedRow, setSelectedRow] = useState<DocumentRow | null>(null);
   const [galleryModalTab, setGalleryModalTab] = useState<string>('lighting');
   const [editingRowForUpload, setEditingRowForUpload] = useState<DocumentRow | null>(null);
+  const [zoomedImage, setZoomedImage] = useState<{
+    src: string;
+    alt: string;
+    title: string;
+    subtitle?: string;
+    badgeText?: string;
+    version?: string;
+    variant: 'lighting' | 'multimedia';
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const batchInputRef = useRef<HTMLInputElement>(null);
@@ -297,12 +307,31 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
               <>
                 <div className="p-6 bg-slate-950 flex justify-center items-center min-h-[220px]">
                   {selectedRow.imageUrl ? (
-                    <img
-                      src={selectedRow.imageUrl}
-                      alt={selectedRow.brand}
-                      className="max-h-[240px] max-w-full object-contain rounded"
-                      referrerPolicy="no-referrer"
-                    />
+                    <div
+                      onClick={() =>
+                        setZoomedImage({
+                          src: selectedRow.imageUrl!,
+                          alt: `${selectedRow.brand} ${selectedRow.model}`,
+                          title: `${selectedRow.brand} ${selectedRow.model}`,
+                          subtitle: selectedRow.years,
+                          badgeText: 'Oświetlenie',
+                          variant: 'lighting',
+                        })
+                      }
+                      className="relative group/gal cursor-zoom-in rounded-xl overflow-hidden flex items-center justify-center"
+                      title="Kliknij, aby powiększyć i przybliżyć zdjęcie"
+                    >
+                      <img
+                        src={selectedRow.imageUrl}
+                        alt={selectedRow.brand}
+                        className="max-h-[240px] max-w-full object-contain rounded transition-transform duration-200 group-hover/gal:scale-[1.02]"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="absolute right-2 bottom-2 px-2 py-1 rounded-lg bg-slate-950/85 group-hover/gal:bg-amber-500 border border-slate-700 group-hover/gal:border-amber-400 text-amber-400 group-hover/gal:text-slate-950 transition-all shadow-md flex items-center gap-1 text-[11px] font-bold">
+                        <ZoomIn className="w-3.5 h-3.5" />
+                        <span>Powiększ</span>
+                      </div>
+                    </div>
                   ) : (
                     <div className="text-slate-500 text-center flex flex-col items-center gap-2">
                       <ImageIcon className="w-12 h-12 text-slate-700" />
@@ -416,12 +445,32 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
                 <>
                   <div className="p-6 bg-slate-950 flex justify-center items-center min-h-[220px]">
                     {activeMm.imageUrl ? (
-                      <img
-                        src={activeMm.imageUrl}
-                        alt={`Multimedia ${selectedRow.brand} ${selectedRow.model}`}
-                        className="max-h-[240px] max-w-full object-contain rounded"
-                        referrerPolicy="no-referrer"
-                      />
+                      <div
+                        onClick={() =>
+                          setZoomedImage({
+                            src: activeMm.imageUrl!,
+                            alt: `Multimedia ${selectedRow.brand} ${selectedRow.model}`,
+                            title: `${selectedRow.brand} ${selectedRow.model}`,
+                            subtitle: selectedRow.years,
+                            badgeText: 'Multimedia',
+                            version: activeMm.version || activeMm.title,
+                            variant: 'multimedia',
+                          })
+                        }
+                        className="relative group/gal cursor-zoom-in rounded-xl overflow-hidden flex items-center justify-center"
+                        title="Kliknij, aby powiększyć i przybliżyć zdjęcie"
+                      >
+                        <img
+                          src={activeMm.imageUrl}
+                          alt={`Multimedia ${selectedRow.brand} ${selectedRow.model}`}
+                          className="max-h-[240px] max-w-full object-contain rounded transition-transform duration-200 group-hover/gal:scale-[1.02]"
+                          referrerPolicy="no-referrer"
+                        />
+                        <div className="absolute right-2 bottom-2 px-2 py-1 rounded-lg bg-slate-950/85 group-hover/gal:bg-amber-500 border border-slate-700 group-hover/gal:border-amber-400 text-amber-400 group-hover/gal:text-slate-950 transition-all shadow-md flex items-center gap-1 text-[11px] font-bold">
+                          <ZoomIn className="w-3.5 h-3.5" />
+                          <span>Powiększ</span>
+                        </div>
+                      </div>
                     ) : (
                       <div className="text-slate-500 text-center flex flex-col items-center gap-2">
                         <Tv className="w-12 h-12 text-slate-700" />
@@ -459,6 +508,19 @@ export const ImageGalleryView: React.FC<ImageGalleryViewProps> = ({
             })()}
           </div>
         </div>
+      )}
+
+      {zoomedImage && (
+        <ZoomableImageLightboxModal
+          src={zoomedImage.src}
+          alt={zoomedImage.alt}
+          title={zoomedImage.title}
+          subtitle={zoomedImage.subtitle}
+          badgeText={zoomedImage.badgeText}
+          version={zoomedImage.version}
+          variant={zoomedImage.variant}
+          onClose={() => setZoomedImage(null)}
+        />
       )}
     </div>
   );
